@@ -10,13 +10,15 @@ import { parseDeviceFrame, parseHostFrame, textTooLarge, type HostFrame } from "
 import {
   AUTH_TIMEOUT_MS,
   CHANNEL_HEADER_BYTES,
+  DEVICE_MAX_BYTES,
+  DEVICE_MAX_FRAMES,
+  HOST_MAX_BYTES,
+  HOST_MAX_FRAMES,
   HOST_WAIT_MS,
   MAX_BINARY_PAYLOAD,
   MAX_CHANNEL_ID,
   MAX_CHANNELS,
   MAX_OFFERS,
-  TRAFFIC_MAX_BYTES,
-  TRAFFIC_MAX_FRAMES,
   TRAFFIC_WINDOW_MS,
 } from "./limits";
 
@@ -43,6 +45,8 @@ interface ChannelState extends SocketCommon {
   role: "channel";
   ch: number;
   kind: ChannelKind;
+  /** For a pair channel, the lookup it came through: the host needs it to pick the code. */
+  lookup?: string;
   /** While the host is offline, when the channel stops waiting for it. */
   deadline: number | null;
 }
@@ -137,7 +141,7 @@ export class Room extends DurableObject<Cloudflare.Env> {
     if (role === "pair" && param) {
       // The index pointed here, but the room decides: the offer may have just been withdrawn.
       if (!this.liveOffers().some((o) => o.lookup === param)) return new Response("not found", { status: 404 });
-      return this.acceptChannel("pair");
+      return this.acceptChannel("pair", param);
     }
     return new Response("not found", { status: 404 });
   }
@@ -159,7 +163,7 @@ export class Room extends DurableObject<Cloudflare.Env> {
     return new Response(null, { status: 101, webSocket: client });
   }
 
-  private async acceptChannel(kind: ChannelKind): Promise<Response> {
+  private async acceptChannel(kind: ChannelKind, lookup?: string): Promise<Response> {
     const [client, server] = Object.values(new WebSocketPair()) as [WebSocket, WebSocket];
     if (this.channels().length >= MAX_CHANNELS || this.nextCh > MAX_CHANNEL_ID) {
       server.accept();
@@ -178,12 +182,13 @@ export class Room extends DurableObject<Cloudflare.Env> {
       nextCh: this.nextCh,
       ch,
       kind,
+      ...(lookup !== undefined ? { lookup } : {}),
       deadline: host ? null : clock.now() + HOST_WAIT_MS,
     };
     server.serializeAttachment(state);
 
     if (host) {
-      send(host.ws, JSON.stringify({ t: "open", ch, kind }));
+      send(host.ws, openFrame(state));
       send(server, ONLINE);
     } else {
       send(server, OFFLINE);
@@ -200,7 +205,7 @@ export class Room extends DurableObject<Cloudflare.Env> {
     const live = { ws, state };
     if (tooLarge(state, message)) return this.end(live, CLOSE.tooLarge, "frame too large");
     const size = typeof message === "string" ? message.length : message.byteLength;
-    if (this.overBudget(state.sid, size)) return this.end(live, CLOSE.tooMuch, "too much traffic");
+    if (this.overBudget(state, size)) return this.end(live, CLOSE.tooMuch, "too much traffic");
     if (state.role === "host") return this.fromHost({ ws, state }, message);
     return this.fromChannel({ ws, state }, message);
   }
@@ -310,7 +315,7 @@ export class Room extends DurableObject<Cloudflare.Env> {
 
     send(pending.ws, READY);
     const channels = this.channels();
-    for (const { state } of channels) send(pending.ws, JSON.stringify({ t: "open", ch: state.ch, kind: state.kind }));
+    for (const { state } of channels) send(pending.ws, openFrame(state));
     for (const channel of channels) {
       // After a replacement the devices talk to a new host session: offline then online tells them to start over.
       if (previous) send(channel.ws, OFFLINE);
@@ -447,17 +452,26 @@ export class Room extends DurableObject<Cloudflare.Env> {
     return live?.state.role === "channel" ? (live as Live<ChannelState>) : null;
   }
 
-  private overBudget(sid: string, bytes: number): boolean {
+  /** Counts one frame against the connection's budget: a device's, or the larger one of the host that carries every channel. */
+  private overBudget(state: SocketState, bytes: number): boolean {
     const now = clock.now();
-    let budget = this.budgets.get(sid);
+    let budget = this.budgets.get(state.sid);
     if (!budget || now - budget.start >= TRAFFIC_WINDOW_MS) {
       budget = { start: now, frames: 0, bytes: 0 };
-      this.budgets.set(sid, budget);
+      this.budgets.set(state.sid, budget);
     }
     budget.frames += 1;
     budget.bytes += bytes;
-    return budget.frames > TRAFFIC_MAX_FRAMES || budget.bytes > TRAFFIC_MAX_BYTES;
+    const [maxFrames, maxBytes] = state.role === "host" ? [HOST_MAX_FRAMES, HOST_MAX_BYTES] : [DEVICE_MAX_FRAMES, DEVICE_MAX_BYTES];
+    return budget.frames > maxFrames || budget.bytes > maxBytes;
   }
+}
+
+/** `{"t":"open",…}` for the host: a pair channel also names the lookup it came through. */
+function openFrame(state: ChannelState): string {
+  return JSON.stringify(
+    state.lookup !== undefined ? { t: "open", ch: state.ch, kind: state.kind, lookup: state.lookup } : { t: "open", ch: state.ch, kind: state.kind },
+  );
 }
 
 /** Text over 1024 UTF-8 bytes, or a binary payload over 65535 bytes (behind the channel header, from the host). */

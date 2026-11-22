@@ -21,10 +21,13 @@ export const CHANNEL_HEADER_BYTES = 4;
 /** Text frames, in UTF-8 bytes. */
 export const MAX_TEXT_BYTES = 1024;
 
-/** Inbound traffic budget per connection (4429 beyond). */
+/** Traffic a connection may send to the relay per window (4429 beyond). */
 export const TRAFFIC_WINDOW_MS = 10_000;
-export const TRAFFIC_MAX_FRAMES = 400;
-export const TRAFFIC_MAX_BYTES = 4 * 1024 * 1024;
+export const DEVICE_MAX_FRAMES = 400;
+export const DEVICE_MAX_BYTES = 4 * 1024 * 1024;
+/** The host connection carries every channel of its room, so it gets ten times a device's frames. */
+export const HOST_MAX_FRAMES = 4000;
+export const HOST_MAX_BYTES = 32 * 1024 * 1024;
 
 /**
  * New WebSocket upgrades per client IP (IPv6: per /64), a token bucket: a burst of 60, then one

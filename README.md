@@ -66,7 +66,7 @@ times a minute from one address runs into the rate limit below (429).
 |---|---|---|
 | `GET /v1/host/{roomId}` | Atelier | WebSocket; first frame `{"t":"auth","secret":…}` within 10 s |
 | `GET /v1/device/{roomId}` | paired iPhone | WebSocket; opens a channel of kind `device` |
-| `GET /v1/pair/{lookup}` | pairing iPhone | WebSocket; opens a channel of kind `pair`, or `404` before the upgrade |
+| `GET /v1/pair/{lookup}` | pairing iPhone | WebSocket; opens a channel of kind `pair` (its `open` names the lookup), or `404` before the upgrade |
 | `GET /v1/health` | anyone | plain `200 ok` |
 
 Path parameters must be the canonical base64url form of 32 bytes (43 symbols); anything else is `400`. Other paths are
@@ -82,12 +82,14 @@ Path parameters must be the canonical base64url form of 32 bytes (43 symbols); a
 | Live offers per room | 2, `ttl` 1…300 s | a third replaces the oldest |
 | Binary payload | 65535 bytes (plus the 4-byte channel header from the host) | close `4413` |
 | Text frame | 1024 UTF-8 bytes | close `4413` |
-| Traffic per connection (host included), per 10 s | 400 frames and 4 MiB | close `4429` |
+| Traffic a device connection sends, per 10 s | 400 frames and 4 MiB | close `4429` |
+| Traffic the host connection sends (all its channels), per 10 s | 4000 frames and 32 MiB | close `4429` |
 | New WebSocket upgrades per client address | burst of 60, then 1 per second | HTTP `429`, `Retry-After: 1` |
 
 - The traffic budget counts frames the relay receives on a connection. Keep-alives (`{"t":"ping"}` exactly) are
   answered by the runtime without waking the room and do not count. The host's connection carries all its channels,
-  so its budget is shared by them: 40 frames and about 420 KB per second in all.
+  hence its larger budget (400 frames and about 3.3 MB per second in all); the host coalesces terminal output to stay
+  far below it.
 - The upgrade limit is a token bucket per address in a small Durable Object (`UpgradeGate`), kept in memory only. It
   works the same under `wrangler dev` and deployed. IPv6 clients count per /64. Requests refused before the upgrade
   (`400`, `405`, `426`) cost nothing.

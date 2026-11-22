@@ -175,17 +175,34 @@ describe("traffic budget", () => {
     expect((await device.closed()).code).toBe(4429);
   });
 
-  it("applies the same budget to the host connection", async () => {
+  it("gives the host connection 4000 frames per 10 s, then closes it with 4429", async () => {
     freezeClock();
     const id = await newIdentity();
     const host = await openHost(id);
     const { device, ch } = await openDevice(id.roomId, host);
-    // auth was the first of the 400.
-    for (let i = 0; i < 399; i++) host.send(framed(ch, new Uint8Array([1])));
-    for (let i = 0; i < 399; i++) await device.binary();
+    // auth was the first of the 4000.
+    for (let i = 0; i < 3999; i++) host.send(framed(ch, new Uint8Array([1])));
+    for (let i = 0; i < 3999; i++) await device.binary();
+    expect(host.isClosed).toBe(false);
     host.send(framed(ch, new Uint8Array([1])));
     expect((await host.closed()).code).toBe(4429);
     expect(await device.text()).toBe('{"t":"status","host":"offline"}');
+  });
+
+  it("gives the host connection 32 MiB per 10 s, then closes it with 4429", async () => {
+    freezeClock();
+    const id = await newIdentity();
+    const host = await openHost(id);
+    const { device, ch } = await openDevice(id.roomId, host);
+    const auth = JSON.stringify({ t: "auth", secret: id.secret }).length;
+    const full = framed(ch, new Uint8Array(65_535));
+    // 511 full frames, then one that brings the total (auth included) to exactly 32 MiB.
+    for (let i = 0; i < 511; i++) host.send(full);
+    host.send(framed(ch, new Uint8Array(32 * 1024 * 1024 - auth - 511 * full.byteLength - 4)));
+    for (let i = 0; i < 512; i++) await device.binary();
+    expect(host.isClosed).toBe(false);
+    host.send(framed(ch, new Uint8Array(0)));
+    expect((await host.closed()).code).toBe(4429);
   });
 
   it("does not count keep-alives answered by the runtime", async () => {

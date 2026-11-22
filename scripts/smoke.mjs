@@ -210,14 +210,14 @@ const checks = [
     state.host.send(framed(state.deviceCh, new Uint8Array([4, 5, 6])));
     expectEqual([...(await state.device.binary())], [4, 5, 6], "host → device");
   }],
-  ["an offer resolves its lookup: a pair channel opens in the room", async () => {
+  ["an offer resolves its lookup: a pair channel opens in the room, its open naming the lookup", async () => {
     state.lookup = b64url(randomBytes(32));
     state.host.sendJson({ t: "offer", lookup: state.lookup, ttl: 60 });
     await settle(state.host);
     state.pair = await Peer.open(`/v1/pair/${state.lookup}`);
     expectEqual(await state.pair.json(), { t: "status", host: "online" }, "pair status");
     const open = await state.host.json();
-    expectEqual([open.t, open.kind], ["open", "pair"], "open frame");
+    expectEqual([open.t, open.kind, open.lookup], ["open", "pair", state.lookup], "open frame");
     if (open.ch === state.deviceCh) throw new Error("the pair channel reused the device channel's id");
     state.pairCh = open.ch;
   }],

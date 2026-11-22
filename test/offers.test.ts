@@ -66,7 +66,7 @@ describe("offers and pairing channels", () => {
     const device = await connect(`/v1/pair/${lookup}`);
     expect(await device.text()).toBe('{"t":"status","host":"online"}');
     const open = (await host.json()) as { t: string; ch: number; kind: string };
-    expect(open).toEqual({ t: "open", ch: expect.any(Number), kind: "pair" });
+    expect(open).toEqual({ t: "open", ch: expect.any(Number), kind: "pair", lookup });
 
     device.send(new Uint8Array([1, 2]));
     const frame = await host.binary();
@@ -171,6 +171,30 @@ describe("offers and pairing channels", () => {
     expect(await pairStatus(a)).toBe(101);
   });
 
+  it("names in each pair channel's open the lookup it came through", async () => {
+    const id = await newIdentity();
+    const host = await openHost(id);
+    const [a, b] = [randomId(), randomId()];
+    await offer(host, a);
+    await offer(host, b);
+    await connect(`/v1/pair/${b}`);
+    expect(await host.json()).toEqual({ t: "open", ch: expect.any(Number), kind: "pair", lookup: b });
+    await connect(`/v1/pair/${a}`);
+    expect(await host.json()).toEqual({ t: "open", ch: expect.any(Number), kind: "pair", lookup: a });
+    await connect(`/v1/device/${id.roomId}`);
+    expect(await host.json()).toEqual({ t: "open", ch: expect.any(Number), kind: "device" });
+
+    // A replacing host gets the same opens, the lookup still named after the offer is withdrawn.
+    await withdraw(host, a);
+    const next = await openHost(id);
+    const opens = [await next.json(), await next.json(), await next.json()];
+    expect(opens).toEqual([
+      { t: "open", ch: expect.any(Number), kind: "pair", lookup: b },
+      { t: "open", ch: expect.any(Number), kind: "pair", lookup: a },
+      { t: "open", ch: expect.any(Number), kind: "device" },
+    ]);
+  });
+
   it("counts an offer made twice once", async () => {
     const id = await newIdentity();
     const host = await openHost(id);
@@ -226,7 +250,8 @@ describe("offers and pairing channels", () => {
     const device = await connect(`/v1/pair/${lookup}`);
     expect(await device.text()).toBe('{"t":"status","host":"offline"}');
     const again = await openHost(id);
-    expect(await again.json()).toMatchObject({ t: "open", kind: "pair" });
+    // The open sent on ready names the lookup too, so the host knows which code the device used.
+    expect(await again.json()).toEqual({ t: "open", ch: expect.any(Number), kind: "pair", lookup });
     expect(await device.text()).toBe('{"t":"status","host":"online"}');
   });
 
