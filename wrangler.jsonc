@@ -9,11 +9,13 @@
       // One per roomId: the host socket, the device channels, the room's live offers.
       { "name": "ROOMS", "class_name": "Room" },
       // One per pairing lookup: which room it resolves to, until it expires.
-      { "name": "OFFERS", "class_name": "Offer" }
+      { "name": "OFFERS", "class_name": "Offer" },
+      // One per client IP (IPv6: per /64): the upgrade rate limit, in memory only.
+      { "name": "GATES", "class_name": "UpgradeGate" }
     ]
   },
   // SQLite-backed objects: the only kind the Workers Free plan offers.
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room", "Offer"] }],
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room", "Offer", "UpgradeGate"] }],
   // Workers Logs would record every request URL, and /v1/pair/{lookup} carries a lookup.
   "observability": { "enabled": false }
 }

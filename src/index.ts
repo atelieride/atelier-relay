@@ -1,7 +1,9 @@
 // The relay's front door: validates every request before any Durable Object sees it, then hands
 // WebSocket upgrades to the room they belong to.
+import { addressKey } from "./address";
 import { isId } from "./ids";
 
+export { UpgradeGate } from "./gate";
 export { Offer } from "./offer";
 export { Room } from "./room";
 
@@ -9,6 +11,16 @@ const ENDPOINT = /^\/v1\/(host|device|pair)\/(.*)$/;
 
 function text(body: string, status: number, headers: Record<string, string> = {}): Response {
   return new Response(body, { status, headers: { "content-type": "text/plain; charset=utf-8", ...headers } });
+}
+
+/** Takes one upgrade from the client's bucket. A gate that cannot be reached lets the upgrade through. */
+async function mayUpgrade(env: Cloudflare.Env, request: Request): Promise<boolean> {
+  const key = addressKey(request.headers.get("cf-connecting-ip"));
+  try {
+    return await env.GATES.get(env.GATES.idFromName(key)).take();
+  } catch {
+    return true;
+  }
 }
 
 export default {
@@ -29,6 +41,7 @@ export default {
     if (request.headers.get("upgrade")?.toLowerCase() !== "websocket") {
       return text("upgrade required", 426, { upgrade: "websocket" });
     }
+    if (!(await mayUpgrade(env, request))) return text("too many requests", 429, { "retry-after": "1" });
     let roomId = param;
     if (role === "pair") {
       const found = await env.OFFERS.get(env.OFFERS.idFromName(param)).resolve();
