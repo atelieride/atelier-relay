@@ -67,8 +67,9 @@ Pairing by account was set aside for later; QR and typed code first (decided wit
 - Cloudflare Worker in TypeScript with Durable Objects using the WebSocket Hibernation API: one `Room` object per
   `roomId`, one small object per pairing `lookup` (or a room-side index) to resolve offers, auto-responded keep-alives
   so idle rooms cost nothing.
-- `npm run dev` runs it locally with `wrangler dev` (workerd), reachable from the Simulator at
-  `http://localhost:8787` and from a phone on the same Wi-Fi at `http://<Mac LAN IP>:8787` (`--ip 0.0.0.0`).
+- `npm run dev` runs it locally with `wrangler dev` (workerd) on 127.0.0.1, reachable from the Simulator at
+  `http://localhost:8787`; `npm run dev:lan` (`--ip 0.0.0.0`) adds a phone on the same Wi-Fi at
+  `http://<Mac LAN IP>:8787`.
 - Tests with Vitest in the Workers runtime (`@cloudflare/vitest-pool-workers`), covering every rule in protocol §4:
   auth, replacement, offers and expiry, routing, framing, limits, close codes.
 - Deployment (`wrangler deploy`, domain `relay.useatelier.dev`) is a later step that needs the product owner's

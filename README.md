@@ -26,10 +26,11 @@ npm install
 npm run dev
 ```
 
-`npm run dev` is `wrangler dev --ip 0.0.0.0 --port 8787`. It serves the relay at:
+`npm run dev` is `wrangler dev --ip 127.0.0.1 --port 8787`: the relay at `http://localhost:8787`, for Atelier on the
+same Mac and for the iOS Simulator, and for nothing else on the network.
 
-- `http://localhost:8787` for Atelier on the same Mac and for the iOS Simulator;
-- `http://<the Mac's LAN address>:8787` for an iPhone on the same Wi-Fi (wrangler prints the addresses).
+`npm run dev:lan` listens on every interface instead (macOS may ask whether to accept incoming connections), adding
+`http://<the Mac's LAN address>:8787` for an iPhone on the same Wi-Fi (wrangler prints the addresses).
 
 Check it with `curl http://localhost:8787/v1/health` (answers `ok`). Local Durable Object state goes to `.wrangler/`
 (git-ignored). No Cloudflare account or login is needed to run it locally.

@@ -1,0 +1,25 @@
+# CLAUDE.md
+
+The relay between Atelier on a Mac and the Atelier iOS app: a Cloudflare Worker with one Durable Object per room. It
+forwards end-to-end encrypted bytes it cannot read. [README.md](README.md) says how to run, test and deploy it;
+[docs/protocol.md](docs/protocol.md) is the wire contract and [docs/design.md](docs/design.md) the why.
+
+## Working rules
+
+- **English everywhere:** code, identifiers, comments, test names, commit messages.
+- **The protocol starts here.** `docs/protocol.md` is the canonical copy: change it first, then the copy in
+  `atelier-ios/docs/` and the code on both sides (Atelier's `src/main/remote/`, the app's `Sources/AtelierCore/`).
+  Every rule of protocol §4 has a test.
+- **A failing test first**, for every change. Tests drive the real Worker over WebSockets inside workerd; time comes
+  from `src/clock.ts`, which the tests freeze and move: never wait on a real timer.
+- **The relay stays blind and small:** it routes frames and enforces limits, never parses or stores what it forwards,
+  and logs nothing of it (Workers Logs off in `wrangler.jsonc`).
+- **Never deploy** (`wrangler deploy`, `wrangler login`) unless the product owner asks: it needs their Cloudflare
+  account.
+- Locally, `npm run dev` listens on 127.0.0.1 only; `npm run dev:lan` opens it to the local network for a real iPhone.
+
+## Pitfalls we already hit
+
+- npm 10.9 can't resolve this dependency tree from scratch: change dependencies with `npx npm@11 install
+  --save-exact --save-dev <pkg>@<version>` (README › Maintaining).
+- `compatibility_date` is capped by the workerd bundled with `@cloudflare/vitest-pool-workers`: move both together.
