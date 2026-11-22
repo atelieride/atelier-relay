@@ -2,9 +2,10 @@
 declare namespace Cloudflare {
   interface Env {
     ROOMS: DurableObjectNamespace<import("./room").Room>;
+    OFFERS: DurableObjectNamespace<import("./offer").Offer>;
   }
   interface GlobalProps {
     mainModule: typeof import("./index");
-    durableNamespaces: "Room";
+    durableNamespaces: "Room" | "Offer";
   }
 }

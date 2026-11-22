@@ -1,10 +1,10 @@
 import { runDurableObjectAlarm } from "cloudflare:test";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { closeAll, connect, newIdentity, openHost, roomStub, shiftClock } from "./support";
+import { afterEach, describe, expect, it } from "vitest";
+import { closeAll, connect, newIdentity, openHost, roomStub, shiftClock, freezeClock, restoreClock } from "./support";
 
 afterEach(() => {
   closeAll();
-  vi.restoreAllMocks();
+  restoreClock();
 });
 
 describe("host authentication", () => {
@@ -56,12 +56,13 @@ describe("host authentication", () => {
   });
 
   it("closes with 4408 when no auth arrives within 10 s", async () => {
+    freezeClock();
     const id = await newIdentity();
     const host = await connect(`/v1/host/${id.roomId}`);
     shiftClock(9_000);
     await runDurableObjectAlarm(roomStub(id.roomId));
     expect(host.isClosed).toBe(false);
-    shiftClock(10_001);
+    shiftClock(10_000);
     expect(await runDurableObjectAlarm(roomStub(id.roomId))).toBe(true);
     expect((await host.closed()).code).toBe(4408);
   });

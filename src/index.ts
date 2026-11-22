@@ -2,6 +2,7 @@
 // WebSocket upgrades to the room they belong to.
 import { isId } from "./ids";
 
+export { Offer } from "./offer";
 export { Room } from "./room";
 
 const ENDPOINT = /^\/v1\/(host|device|pair)\/(.*)$/;
@@ -28,10 +29,16 @@ export default {
     if (request.headers.get("upgrade")?.toLowerCase() !== "websocket") {
       return text("upgrade required", 426, { upgrade: "websocket" });
     }
-    if (role === "pair") return text("not implemented", 501);
+    let roomId = param;
+    if (role === "pair") {
+      const found = await env.OFFERS.get(env.OFFERS.idFromName(param)).resolve();
+      if (!found) return text("not found", 404);
+      roomId = found;
+    }
 
-    // The room sees only what it needs: which endpoint, and for a host the roomId to authenticate against.
-    const room = env.ROOMS.get(env.ROOMS.idFromName(param));
+    // The room sees only what it needs: the endpoint and its parameter (the roomId a host
+    // authenticates against, or the lookup a pair channel came through).
+    const room = env.ROOMS.get(env.ROOMS.idFromName(roomId));
     return room.fetch(new Request(`https://room/${role}/${param}`, request));
   },
 } satisfies ExportedHandler<Cloudflare.Env>;

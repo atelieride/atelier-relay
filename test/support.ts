@@ -47,10 +47,25 @@ export function roomStub(roomId: string) {
   return env.ROOMS.get(env.ROOMS.idFromName(roomId));
 }
 
-/** Moves the relay's clock forward (or back) by `ms` from now on. */
+let frozenAt: number | null = null;
+
+/** Stops the relay's clock at the current time, so deadlines can be reached exactly with shiftClock. */
+export function freezeClock(): void {
+  const at = Date.now();
+  frozenAt = at;
+  vi.spyOn(clock, "now").mockImplementation(() => at);
+}
+
+/** Sets the relay's clock `ms` past the frozen time (or past the real time when not frozen). */
 export function shiftClock(ms: number): void {
-  const real = Date.now;
-  vi.spyOn(clock, "now").mockImplementation(() => real() + ms);
+  const base = frozenAt;
+  vi.spyOn(clock, "now").mockImplementation(() => (base ?? Date.now()) + ms);
+}
+
+/** Back to the real clock; for afterEach. */
+export function restoreClock(): void {
+  frozenAt = null;
+  vi.restoreAllMocks();
 }
 
 export interface CloseInfo {

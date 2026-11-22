@@ -14,6 +14,7 @@ import {
   MAX_BINARY_PAYLOAD,
   MAX_CHANNEL_ID,
   MAX_CHANNELS,
+  MAX_OFFERS,
   TRAFFIC_MAX_BYTES,
   TRAFFIC_MAX_FRAMES,
   TRAFFIC_WINDOW_MS,
@@ -47,6 +48,14 @@ interface ChannelState extends SocketCommon {
 }
 
 type SocketState = HostState | ChannelState;
+
+/** A live offer of this room, oldest first in storage. The room's only stored state. */
+interface OfferEntry {
+  lookup: string;
+  expiresAt: number;
+}
+
+const OFFERS_KEY = "offers";
 
 interface Live<S extends SocketState> {
   ws: WebSocket;
@@ -122,6 +131,11 @@ export class Room extends DurableObject<Cloudflare.Env> {
     const [, role, param] = new URL(request.url).pathname.split("/");
     if (role === "host" && param) return this.acceptHost(param);
     if (role === "device") return this.acceptChannel("device");
+    if (role === "pair" && param) {
+      // The index pointed here, but the room decides: the offer may have just been withdrawn.
+      if (!this.liveOffers().some((o) => o.lookup === param)) return new Response("not found", { status: 404 });
+      return this.acceptChannel("pair");
+    }
     return new Response("not found", { status: 404 });
   }
 
@@ -214,9 +228,50 @@ export class Room extends DurableObject<Cloudflare.Env> {
         return this.end(channel, code, "closed by host");
       }
       case "offer":
+        return this.offer(host.state.roomId, frame.lookup, frame.ttl);
       case "withdraw":
-        return;
+        return this.withdraw(host.state.roomId, frame.lookup);
     }
+  }
+
+  // Offers
+
+  private async offer(roomId: string, lookup: string, ttl: number): Promise<void> {
+    const expiresAt = clock.now() + ttl * 1000;
+    const kept = this.liveOffers().filter((o) => o.lookup !== lookup);
+    const replaced = kept.splice(0, Math.max(0, kept.length - (MAX_OFFERS - 1)));
+    this.saveOffers([...kept, { lookup, expiresAt }]);
+    await this.reschedule();
+
+    for (const old of replaced) await this.offerIndex(old.lookup).release(roomId).catch(() => undefined);
+    const claimed = await this.offerIndex(lookup).claim(roomId, expiresAt).catch(() => false);
+    if (!claimed) {
+      // Another room holds this lookup: the offer does not take effect here either.
+      this.saveOffers(this.liveOffers().filter((o) => o.lookup !== lookup || o.expiresAt !== expiresAt));
+      await this.reschedule();
+    }
+  }
+
+  private async withdraw(roomId: string, lookup: string): Promise<void> {
+    const offers = this.liveOffers();
+    if (!offers.some((o) => o.lookup === lookup)) return;
+    this.saveOffers(offers.filter((o) => o.lookup !== lookup));
+    await this.reschedule();
+    await this.offerIndex(lookup).release(roomId).catch(() => undefined);
+  }
+
+  private liveOffers(): OfferEntry[] {
+    const now = clock.now();
+    return (this.ctx.storage.kv.get<OfferEntry[]>(OFFERS_KEY) ?? []).filter((o) => o.expiresAt > now);
+  }
+
+  private saveOffers(offers: OfferEntry[]): void {
+    if (offers.length === 0) this.ctx.storage.kv.delete(OFFERS_KEY);
+    else this.ctx.storage.kv.put(OFFERS_KEY, offers);
+  }
+
+  private offerIndex(lookup: string) {
+    return this.env.OFFERS.get(this.env.OFFERS.idFromName(lookup));
   }
 
   private async fromChannel(channel: Live<ChannelState>, message: string | ArrayBuffer): Promise<void> {
@@ -323,15 +378,20 @@ export class Room extends DurableObject<Cloudflare.Env> {
         await this.end(live, CLOSE.timeout, "host offline");
       }
     }
+    this.saveOffers(this.liveOffers());
     await this.reschedule();
   }
 
   private nextDeadline(): number | null {
     let next: number | null = null;
-    for (const { state } of this.sockets()) {
-      const deadline = state.role === "host" ? (state.authed ? null : state.deadline) : state.deadline;
+    const consider = (deadline: number | null) => {
       if (deadline !== null && (next === null || deadline < next)) next = deadline;
+    };
+    for (const { state } of this.sockets()) {
+      consider(state.role === "host" ? (state.authed ? null : state.deadline) : state.deadline);
     }
+    // Stored offers get an alarm too, so their storage is emptied when they expire.
+    for (const o of this.ctx.storage.kv.get<OfferEntry[]>(OFFERS_KEY) ?? []) consider(o.expiresAt);
     return next;
   }
 

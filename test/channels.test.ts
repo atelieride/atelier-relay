@@ -1,10 +1,10 @@
 import { evictDurableObject, runDurableObjectAlarm } from "cloudflare:test";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { channelOf, closeAll, connect, framed, newIdentity, openHost, roomStub, shiftClock, type Peer } from "./support";
+import { afterEach, describe, expect, it } from "vitest";
+import { channelOf, closeAll, connect, framed, newIdentity, openHost, roomStub, shiftClock, freezeClock, restoreClock, type Peer } from "./support";
 
 afterEach(() => {
   closeAll();
-  vi.restoreAllMocks();
+  restoreClock();
 });
 
 interface Opened {
@@ -132,18 +132,20 @@ describe("device channels", () => {
   });
 
   it("lets a device wait 10 minutes for an offline host, then closes it with 4408", async () => {
+    freezeClock();
     const id = await newIdentity();
     const device = await connect(`/v1/device/${id.roomId}`);
     expect(await device.text()).toBe('{"t":"status","host":"offline"}');
-    shiftClock(9 * 60_000);
+    shiftClock(10 * 60_000 - 1);
     await runDurableObjectAlarm(roomStub(id.roomId));
     expect(device.isClosed).toBe(false);
-    shiftClock(10 * 60_000 + 1);
+    shiftClock(10 * 60_000);
     expect(await runDurableObjectAlarm(roomStub(id.roomId))).toBe(true);
     expect((await device.closed()).code).toBe(4408);
   });
 
   it("restarts the 10-minute wait each time the host goes offline, and stops it while online", async () => {
+    freezeClock();
     const id = await newIdentity();
     const host = await openHost(id);
     const { device } = await openDevice(id.roomId, host);
@@ -153,7 +155,10 @@ describe("device channels", () => {
 
     host.close();
     expect(await device.text()).toBe('{"t":"status","host":"offline"}');
-    shiftClock(30 * 60_000 + 10 * 60_000 + 1);
+    shiftClock(30 * 60_000 + 10 * 60_000 - 1);
+    await runDurableObjectAlarm(roomStub(id.roomId));
+    expect(device.isClosed).toBe(false);
+    shiftClock(30 * 60_000 + 10 * 60_000);
     await runDurableObjectAlarm(roomStub(id.roomId));
     expect((await device.closed()).code).toBe(4408);
   });

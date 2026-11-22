@@ -7,11 +7,13 @@
   "durable_objects": {
     "bindings": [
       // One per roomId: the host socket, the device channels, the room's live offers.
-      { "name": "ROOMS", "class_name": "Room" }
+      { "name": "ROOMS", "class_name": "Room" },
+      // One per pairing lookup: which room it resolves to, until it expires.
+      { "name": "OFFERS", "class_name": "Offer" }
     ]
   },
   // SQLite-backed objects: the only kind the Workers Free plan offers.
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }],
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room", "Offer"] }],
   // Workers Logs would record every request URL, and /v1/pair/{lookup} carries a lookup.
   "observability": { "enabled": false }
 }
