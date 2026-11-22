@@ -135,8 +135,12 @@ Each device channel runs one Noise handshake, device as **initiator**, host as *
 
 | Channel kind | Protocol name |
 |---|---|
-| `pair` | `Noise_XXpsk3_25519_ChaChaPoly_SHA256` with `psk` from §2 |
-| `device` | `Noise_XX_25519_ChaChaPoly_SHA256` |
+| `pair` | `Noise_XXpsk3_25519_AESGCM_SHA256` with `psk` from §2 |
+| `device` | `Noise_XX_25519_AESGCM_SHA256` |
+
+The cipher is AES-256-GCM with Noise's AESGCM nonce: 32 bits of zeros, then the 64-bit counter **big-endian**. (It is
+AES-GCM rather than ChaCha20-Poly1305 because Electron's crypto, BoringSSL, has no ChaCha20-Poly1305 through
+`createCipheriv`; both phones and computers have AES in hardware.)
 
 - **Prologue**: `"atelier-remote-v1" ‖ 0x00 ‖ kind ‖ 0x00 ‖ id`, where `kind` is `pair` or `device` and `id` is the
   lookup or the roomId of the URL the device opened (ASCII). Both sides build it from what they know independently:
