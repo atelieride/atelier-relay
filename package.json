@@ -1,0 +1,24 @@
+{
+  "name": "atelier-relay",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The Atelier Remote relay: forwards end-to-end encrypted bytes between Atelier and the Atelier iOS app.",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "wrangler dev --ip 0.0.0.0 --port 8787",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "smoke": "node scripts/smoke.mjs",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-pool-workers": "0.23.0",
+    "@cloudflare/workers-types": "5.20261121.1",
+    "typescript": "7.0.2",
+    "vitest": "4.1.12",
+    "wrangler": "4.166.0"
+  }
+}
