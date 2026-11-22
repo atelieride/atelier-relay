@@ -4,6 +4,14 @@
   "main": "src/index.ts",
   // Kept at or below the date the test runtime (the pool's bundled workerd) supports.
   "compatibility_date": "2026-08-01",
+  "durable_objects": {
+    "bindings": [
+      // One per roomId: the host socket, the device channels, the room's live offers.
+      { "name": "ROOMS", "class_name": "Room" }
+    ]
+  },
+  // SQLite-backed objects: the only kind the Workers Free plan offers.
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }],
   // Workers Logs would record every request URL, and /v1/pair/{lookup} carries a lookup.
   "observability": { "enabled": false }
 }

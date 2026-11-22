@@ -1,0 +1,35 @@
+// Every number protocol §4 fixes, plus the upgrade rate limit it leaves to the relay.
+
+/** A host's first frame must be `auth` within this time (4408 otherwise). */
+export const AUTH_TIMEOUT_MS = 10_000;
+/** How long a device channel may wait for an offline host (4408 afterwards). */
+export const HOST_WAIT_MS = 10 * 60_000;
+
+/** Device channels (kinds `device` and `pair` together) per room; the next one closes with 4429. */
+export const MAX_CHANNELS = 8;
+/** Channel ids are unsigned 32-bit; 0 is never handed out. */
+export const MAX_CHANNEL_ID = 0xffff_ffff;
+
+/** Live offers per room; a third replaces the oldest. */
+export const MAX_OFFERS = 2;
+export const OFFER_TTL_MIN_S = 1;
+export const OFFER_TTL_MAX_S = 300;
+
+/** One Noise message per binary frame. Frames from the host also carry the 4-byte channel header. */
+export const MAX_BINARY_PAYLOAD = 65_535;
+export const CHANNEL_HEADER_BYTES = 4;
+/** Text frames, in UTF-8 bytes. */
+export const MAX_TEXT_BYTES = 1024;
+
+/** Inbound traffic budget per connection (4429 beyond). */
+export const TRAFFIC_WINDOW_MS = 10_000;
+export const TRAFFIC_MAX_FRAMES = 400;
+export const TRAFFIC_MAX_BYTES = 4 * 1024 * 1024;
+
+/**
+ * New WebSocket upgrades per client IP (IPv6: per /64), a token bucket: a burst of 60, then one
+ * more each second. Generous enough for a household or a carrier NAT reconnecting after a relay
+ * restart, tight enough that one address cannot flood rooms or guess at offers.
+ */
+export const UPGRADE_BURST = 60;
+export const UPGRADE_REFILL_PER_S = 1;

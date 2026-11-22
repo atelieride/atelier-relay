@@ -2,6 +2,8 @@
 // WebSocket upgrades to the room they belong to.
 import { isId } from "./ids";
 
+export { Room } from "./room";
+
 const ENDPOINT = /^\/v1\/(host|device|pair)\/(.*)$/;
 
 function text(body: string, status: number, headers: Record<string, string> = {}): Response {
@@ -9,7 +11,7 @@ function text(body: string, status: number, headers: Record<string, string> = {}
 }
 
 export default {
-  async fetch(request: Request): Promise<Response> {
+  async fetch(request: Request, env: Cloudflare.Env): Promise<Response> {
     const { pathname } = new URL(request.url);
 
     if (pathname === "/v1/health") {
@@ -19,12 +21,17 @@ export default {
 
     const match = ENDPOINT.exec(pathname);
     if (!match) return text("not found", 404);
+    const role = match[1] as "host" | "device" | "pair";
     const param = match[2];
     if (!isId(param)) return text("bad request", 400);
     if (request.method !== "GET") return text("method not allowed", 405, { allow: "GET" });
     if (request.headers.get("upgrade")?.toLowerCase() !== "websocket") {
       return text("upgrade required", 426, { upgrade: "websocket" });
     }
-    return text("not implemented", 501);
+    if (role === "pair") return text("not implemented", 501);
+
+    // The room sees only what it needs: which endpoint, and for a host the roomId to authenticate against.
+    const room = env.ROOMS.get(env.ROOMS.idFromName(param));
+    return room.fetch(new Request(`https://room/${role}/${param}`, request));
   },
-} satisfies ExportedHandler;
+} satisfies ExportedHandler<Cloudflare.Env>;
