@@ -74,6 +74,9 @@ const READY = '{"t":"ready"}';
 const ONLINE = '{"t":"status","host":"online"}';
 const OFFLINE = '{"t":"status","host":"offline"}';
 const OPEN = 1; // WebSocket readyState
+const HOST_TAG = "host";
+const CHANNEL_TAG = "channel";
+const channelTag = (ch: number) => `ch:${ch}`;
 
 export class Room extends DurableObject<Cloudflare.Env> {
   /** Next channel id. Never reused while any socket of the room stays connected. */
@@ -142,7 +145,7 @@ export class Room extends DurableObject<Cloudflare.Env> {
   private async acceptHost(roomId: string): Promise<Response> {
     const [client, server] = Object.values(new WebSocketPair()) as [WebSocket, WebSocket];
     server.binaryType = "arraybuffer";
-    this.ctx.acceptWebSocket(server, ["host"]);
+    this.ctx.acceptWebSocket(server, [HOST_TAG]);
     const state: HostState = {
       role: "host",
       sid: `h:${crypto.randomUUID()}`,
@@ -168,7 +171,7 @@ export class Room extends DurableObject<Cloudflare.Env> {
     for (const live of this.sockets()) live.ws.serializeAttachment({ ...live.state, nextCh: this.nextCh } satisfies SocketState);
     const host = this.host();
     server.binaryType = "arraybuffer";
-    this.ctx.acceptWebSocket(server, ["channel"]);
+    this.ctx.acceptWebSocket(server, [CHANNEL_TAG, channelTag(ch)]);
     const state: ChannelState = {
       role: "channel",
       sid: `c:${ch}`,
@@ -194,9 +197,10 @@ export class Room extends DurableObject<Cloudflare.Env> {
   private async receive(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
     const state = this.stateOf(ws);
     if (!state) return;
+    const live = { ws, state };
+    if (tooLarge(state, message)) return this.end(live, CLOSE.tooLarge, "frame too large");
     const size = typeof message === "string" ? message.length : message.byteLength;
-    if (this.overBudget(state.sid, size)) return this.end({ ws, state }, CLOSE.tooMuch, "too much traffic");
-    if (typeof message === "string" && textTooLarge(message)) return this.end({ ws, state }, CLOSE.tooLarge, "frame too large");
+    if (this.overBudget(state.sid, size)) return this.end(live, CLOSE.tooMuch, "too much traffic");
     if (state.role === "host") return this.fromHost({ ws, state }, message);
     return this.fromChannel({ ws, state }, message);
   }
@@ -238,18 +242,15 @@ export class Room extends DurableObject<Cloudflare.Env> {
 
   private async offer(roomId: string, lookup: string, ttl: number): Promise<void> {
     const expiresAt = clock.now() + ttl * 1000;
+    // Another room holding this lookup keeps it; the offer then does nothing here either.
+    // A device resolving the lookup meanwhile waits: the room handles one event at a time.
+    if (!(await this.offerIndex(lookup).claim(roomId, expiresAt).catch(() => false))) return;
+
     const kept = this.liveOffers().filter((o) => o.lookup !== lookup);
     const replaced = kept.splice(0, Math.max(0, kept.length - (MAX_OFFERS - 1)));
     this.saveOffers([...kept, { lookup, expiresAt }]);
     await this.reschedule();
-
     for (const old of replaced) await this.offerIndex(old.lookup).release(roomId).catch(() => undefined);
-    const claimed = await this.offerIndex(lookup).claim(roomId, expiresAt).catch(() => false);
-    if (!claimed) {
-      // Another room holds this lookup: the offer does not take effect here either.
-      this.saveOffers(this.liveOffers().filter((o) => o.lookup !== lookup || o.expiresAt !== expiresAt));
-      await this.reschedule();
-    }
   }
 
   private async withdraw(roomId: string, lookup: string): Promise<void> {
@@ -279,7 +280,6 @@ export class Room extends DurableObject<Cloudflare.Env> {
       if (!parseDeviceFrame(message)) return this.end(channel, CLOSE.malformed, "malformed frame");
       return send(channel.ws, PONG);
     }
-    if (message.byteLength > MAX_BINARY_PAYLOAD) return this.end(channel, CLOSE.tooLarge, "frame too large");
     const host = this.host();
     if (!host) return; // nobody to deliver to: the device learnt the host is offline from `status`
     const frame = new Uint8Array(CHANNEL_HEADER_BYTES + message.byteLength);
@@ -290,7 +290,6 @@ export class Room extends DurableObject<Cloudflare.Env> {
 
   private async forwardToChannel(host: Live<HostState>, message: ArrayBuffer): Promise<void> {
     if (message.byteLength < CHANNEL_HEADER_BYTES) return this.end(host, CLOSE.malformed, "missing channel header");
-    if (message.byteLength > CHANNEL_HEADER_BYTES + MAX_BINARY_PAYLOAD) return this.end(host, CLOSE.tooLarge, "frame too large");
     const ch = new DataView(message).getUint32(0, false);
     const channel = this.channel(ch);
     if (!channel) return; // a channel that just ended; its `closed` is on the way to the host
@@ -331,6 +330,17 @@ export class Room extends DurableObject<Cloudflare.Env> {
     } catch {
       // already closed
     }
+    if (this.gone.size > 64) this.forgetGone();
+  }
+
+  /** Drops ended sockets the runtime no longer lists: no event can come for them any more. */
+  private forgetGone(): void {
+    const listed = new Set<string>();
+    for (const ws of this.ctx.getWebSockets()) {
+      const state = ws.deserializeAttachment() as SocketState | null;
+      if (state) listed.add(state.sid);
+    }
+    for (const sid of this.gone) if (!listed.has(sid)) this.gone.delete(sid);
   }
 
   /** Closes a socket with `code` and runs what its ending means for the room. */
@@ -412,9 +422,10 @@ export class Room extends DurableObject<Cloudflare.Env> {
     return state;
   }
 
-  private sockets(): Live<SocketState>[] {
+  /** Open sockets that have not ended, optionally only those with `tag`. */
+  private sockets(tag?: string): Live<SocketState>[] {
     const out: Live<SocketState>[] = [];
-    for (const ws of this.ctx.getWebSockets()) {
+    for (const ws of this.ctx.getWebSockets(tag)) {
       const state = this.stateOf(ws);
       if (state) out.push({ ws, state });
     }
@@ -423,16 +434,17 @@ export class Room extends DurableObject<Cloudflare.Env> {
 
   /** The authenticated host connection, if any. */
   private host(): Live<HostState> | null {
-    for (const live of this.sockets()) if (live.state.role === "host" && live.state.authed) return live as Live<HostState>;
+    for (const live of this.sockets(HOST_TAG)) if (live.state.role === "host" && live.state.authed) return live as Live<HostState>;
     return null;
   }
 
   private channels(): Live<ChannelState>[] {
-    return this.sockets().filter((live): live is Live<ChannelState> => live.state.role === "channel");
+    return this.sockets(CHANNEL_TAG).filter((live): live is Live<ChannelState> => live.state.role === "channel");
   }
 
   private channel(ch: number): Live<ChannelState> | null {
-    return this.channels().find((live) => live.state.ch === ch) ?? null;
+    const [live] = this.sockets(channelTag(ch));
+    return live?.state.role === "channel" ? (live as Live<ChannelState>) : null;
   }
 
   private overBudget(sid: string, bytes: number): boolean {
@@ -446,6 +458,13 @@ export class Room extends DurableObject<Cloudflare.Env> {
     budget.bytes += bytes;
     return budget.frames > TRAFFIC_MAX_FRAMES || budget.bytes > TRAFFIC_MAX_BYTES;
   }
+}
+
+/** Text over 1024 UTF-8 bytes, or a binary payload over 65535 bytes (behind the channel header, from the host). */
+function tooLarge(state: SocketState, message: string | ArrayBuffer): boolean {
+  if (typeof message === "string") return textTooLarge(message);
+  const header = state.role === "host" ? CHANNEL_HEADER_BYTES : 0;
+  return message.byteLength > header + MAX_BINARY_PAYLOAD;
 }
 
 function send(ws: WebSocket, data: string | ArrayBuffer | Uint8Array): void {

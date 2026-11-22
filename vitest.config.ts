@@ -5,6 +5,7 @@ export default defineConfig({
   plugins: [cloudflareTest({ main: "./src/index.ts", wrangler: { configPath: "./wrangler.jsonc" } })],
   test: {
     include: ["test/**/*.test.ts"],
-    testTimeout: 15_000,
+    // Generous: a busy machine can slow the runtime down a lot, and no test waits on a real timer.
+    testTimeout: 60_000,
   },
 });

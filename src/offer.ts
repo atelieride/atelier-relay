@@ -31,10 +31,11 @@ export class Offer extends DurableObject<Cloudflare.Env> {
     if (current?.roomId === roomId) await this.clear();
   }
 
-  /** The room a live offer points to, or null. */
+  /** The room a live offer points to, or null. A lookup nobody offered costs no storage write. */
   async resolve(): Promise<string | null> {
-    const current = this.live();
-    if (current) return current.roomId;
+    const stored = this.ctx.storage.kv.get<OfferRecord>(KEY);
+    if (!stored) return null;
+    if (stored.expiresAt > clock.now()) return stored.roomId;
     await this.clear();
     return null;
   }

@@ -90,6 +90,18 @@ describe("frame sizes", () => {
     expect((await host.closed()).code).toBe(4413);
   });
 
+  it("reports an oversized frame as too large even when it also exhausts the traffic budget", async () => {
+    freezeClock();
+    const id = await newIdentity();
+    const host = await openHost(id);
+    const { device } = await openDevice(id.roomId, host);
+    const big = new Uint8Array(65_535);
+    for (let i = 0; i < 63; i++) device.send(big);
+    for (let i = 0; i < 63; i++) await host.binary();
+    device.send(new Uint8Array(200_000));
+    expect((await device.closed()).code).toBe(4413);
+  });
+
   it("closes the host with 4400 on a binary frame shorter than the channel header", async () => {
     const id = await newIdentity();
     const host = await openHost(id);

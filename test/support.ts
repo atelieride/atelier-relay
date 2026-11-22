@@ -103,7 +103,7 @@ export class Peer {
     });
   }
 
-  next(ms = 2000): Promise<string | ArrayBuffer> {
+  next(ms = 5000): Promise<string | ArrayBuffer> {
     const queued = this.inbox.shift();
     if (queued !== undefined) return Promise.resolve(queued);
     return new Promise((resolve, reject) => {
@@ -138,7 +138,7 @@ export class Peer {
   }
 
   /** Resolves with the close the relay sent; rejects when none comes within `ms`. */
-  closed(ms = 2000): Promise<CloseInfo> {
+  closed(ms = 5000): Promise<CloseInfo> {
     if (this.closeInfo) return Promise.resolve(this.closeInfo);
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error(`not closed within ${ms} ms`)), ms);

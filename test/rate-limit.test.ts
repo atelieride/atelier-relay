@@ -53,10 +53,11 @@ describe("per-IP upgrade rate limit", () => {
     freezeClock();
     const ip = randomIp();
     const headers = { "CF-Connecting-IP": ip };
-    for (let i = 0; i < 70; i++) {
+    for (let i = 0; i < 10; i++) {
       expect((await exports.default.fetch(`${BASE}/v1/device/${randomId()}`, { headers })).status).toBe(426);
       expect((await exports.default.fetch(`${BASE}/v1/device/bad`, { headers: { ...headers, Upgrade: "websocket" } })).status).toBe(400);
     }
+    // Had those 20 counted, the last 20 of these would be refused.
     for (let i = 0; i < 60; i++) expect(await attempt(ip)).toBe(404);
   });
 });
