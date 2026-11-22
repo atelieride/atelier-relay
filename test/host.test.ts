@@ -76,6 +76,28 @@ describe("host authentication", () => {
     expect(host.isClosed).toBe(false);
   });
 
+  it("closes an authenticated host with 4400 on unknown or malformed text frames", async () => {
+    const id = await newIdentity();
+    for (const frame of [
+      "",
+      "x",
+      "{}",
+      "[]",
+      '"ping"',
+      '{"t":1}',
+      '{"t":"ready"}',
+      '{"t":"open","ch":1,"kind":"device"}',
+      '{"t":"status","host":"online"}',
+      '{"t":"ping","x":1}',
+      '{"t":"hello"}',
+      '{"t":"offer","lookup":"x","ttl":60,"__proto__":{}}',
+    ]) {
+      const host = await openHost(id);
+      host.send(frame);
+      expect((await host.closed()).code, frame).toBe(4400);
+    }
+  });
+
   it("answers a second auth with 4400", async () => {
     const id = await newIdentity();
     const host = await openHost(id);
