@@ -75,7 +75,9 @@ Path parameters are 43-char base64url strings; anything else is `400`.
 1. After the upgrade the host's first message must be the text frame
    `{"t":"auth","secret":"<b64url roomSecret>"}` within 10 s. The relay checks
    `roomId == b64url(SHA-256("atelier-room-v1" ‖ secret))`; on failure it closes with `4401`.
-2. The relay answers `{"t":"ready"}`, then one `{"t":"open","ch":N,"kind":"device"|"pair"}` per device already waiting.
+2. The relay answers `{"t":"ready"}`, then one `open` per device already waiting:
+   `{"t":"open","ch":N,"kind":"device"}` or `{"t":"open","ch":N,"kind":"pair","lookup":"…"}` (the offer the device
+   came through, so the host knows which code's prologue and psk to use).
 3. A newer authenticated host connection for the same room replaces the older one, which is closed with `4409`.
 
 Host → relay text frames:
@@ -103,8 +105,11 @@ Binary frames in both directions carry device traffic: `[channel id, 4 bytes big
 ### 4.3 Limits and close codes
 
 - Binary payload ≤ 65535 bytes (one Noise message); text frames ≤ 1024 bytes; anything larger closes with `4413`.
-- At most 8 device channels per room (`4429` beyond); per connection at most 400 frames and 4 MiB per 10 s
-  (`4429`); per IP, new WebSocket upgrades are rate limited (`429` before the upgrade).
+- At most 8 device channels per room (`4429` beyond). Traffic sent to the relay, per 10 s: a device connection at
+  most 400 frames and 4 MiB; the host connection, which carries every channel, at most 4000 frames and 32 MiB
+  (`4429` beyond). Per IP, new WebSocket upgrades are rate limited (`429` before the upgrade).
+- The host coalesces terminal output (one `out` per terminal at most every ~16 ms) so a busy screen stays far below
+  its budget.
 - Unknown or malformed text frames close with `4400`.
 
 | Code | Meaning |
