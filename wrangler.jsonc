@@ -16,7 +16,7 @@
   },
   // The iOS app's bundle id, the topic of every push. The APNs key, key id and team id are secrets
   // (README › Push notifications), never in this file.
-  "vars": { "APNS_TOPIC": "app.atelier.ios" },
+  "vars": { "APNS_TOPIC": "dev.useatelier.ios" },
   // SQLite-backed objects: the only kind the Workers Free plan offers.
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room", "Offer", "UpgradeGate"] }],
   // Workers Logs would record every request URL, and /v1/pair/{lookup} carries a lookup.

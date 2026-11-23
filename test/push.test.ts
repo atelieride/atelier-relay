@@ -223,7 +223,7 @@ describe("APNs requests", () => {
     expect(sent?.method).toBe("POST");
     expect(sent?.headers).toEqual({
       authorization: expect.stringMatching(/^bearer [\w-]+\.[\w-]+\.[\w-]+$/),
-      "apns-topic": "app.atelier.ios",
+      "apns-topic": "dev.useatelier.ios",
       "apns-push-type": "alert",
       "apns-priority": "10",
       "apns-expiration": String(nowSeconds() + 3600),

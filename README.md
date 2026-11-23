@@ -120,7 +120,7 @@ for the device: the relay forwards it without reading it.
 | `503 NotConfigured` | the relay has no APNs credentials, or its key does not load |
 
 The relay needs an APNs authentication key from developer.apple.com: the `.p8` file, its 10-character key id, and
-the team id. The key works for both APNs environments. The topic, the app's bundle id `app.atelier.ios`, is the
+the team id. The key works for both APNs environments. The topic, the app's bundle id `dev.useatelier.ios`, is the
 plain var `APNS_TOPIC` in `wrangler.jsonc`.
 
 **Locally**, the secrets go in `.dev.vars` (git-ignored), with the `.p8` file's lines inside double quotes:

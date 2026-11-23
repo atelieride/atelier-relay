@@ -209,6 +209,6 @@ Editor, files, diffs, git, Settings from the phone; Ask; answering a question (A
 
 ### What the product owner provides, when the code is ready
 
-On developer.apple.com: the App ID `app.atelier.ios` with Push Notifications and an App Group, the extension's App ID,
+On developer.apple.com: the App ID `dev.useatelier.ios` with Push Notifications and an App Group, the extension's App ID,
 and an APNs authentication key (`.p8`, its key id, the team id). Until then pushes are tested with `simctl push`
 (the extension and the tap) and the relay against a mocked APNs.
