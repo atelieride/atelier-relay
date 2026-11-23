@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Smoke test for a running relay: plays a host and a few devices against it, checks routing,
-// status frames, offers and close codes, and prints a PASS/FAIL report.
+// status frames, offers, pushes and close codes, and prints a PASS/FAIL report.
 //
 //   node scripts/smoke.mjs [relay base URL]      (default http://localhost:8787)
 //
@@ -196,6 +196,20 @@ const checks = [
     state.host.send('{"t":"ping"}');
     expectEqual(await state.host.json(), { t: "pong" }, "answer");
   }],
+  ["a push is answered: 503 NotConfigured without APNs credentials, 400 BadDeviceToken with them", async () => {
+    // An all-zero device token belongs to no device: a relay with credentials hands it to APNs,
+    // which refuses it. Nothing reaches anyone either way.
+    const push = { t: "push", id: b64url(randomBytes(16)), to: "0".repeat(64), env: "sandbox", k: b64url(randomBytes(8)), p: b64url(randomBytes(64)) };
+    state.host.sendJson(push);
+    const answer = await state.host.json();
+    const reachedApns = { t: "pushed", id: push.id, status: 400, reason: "BadDeviceToken" };
+    if (JSON.stringify(answer) === JSON.stringify(reachedApns)) return "the relay has APNs credentials and reached APNs";
+    if (answer.status === 502) {
+      throw new Error(`${JSON.stringify(answer)}: the relay has APNs credentials but cannot reach APNs (never under wrangler dev, whose fetch speaks HTTP/1.1 while APNs speaks HTTP/2 only)`);
+    }
+    expectEqual(answer, { t: "pushed", id: push.id, status: 503, reason: "NotConfigured" }, "answer to push");
+    return "the relay has no APNs credentials";
+  }],
   ["a device channel opens: status online to it, open to the host", async () => {
     state.device = await Peer.open(`/v1/device/${id.roomId}`);
     expectEqual(await state.device.json(), { t: "status", host: "online" }, "device status");
@@ -275,9 +289,9 @@ let passed = 0;
 let failed = false;
 for (const [name, run] of checks) {
   try {
-    await run();
+    const note = await run();
     passed += 1;
-    console.log(`  PASS  ${name}`);
+    console.log(`  PASS  ${name}${note ? `\n        ${note}` : ""}`);
   } catch (error) {
     failed = true;
     console.log(`  FAIL  ${name}\n        ${error instanceof Error ? error.message : String(error)}`);

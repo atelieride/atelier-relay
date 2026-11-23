@@ -9,13 +9,15 @@ message the relay cannot read or alter undetected ([docs/protocol.md](docs/proto
 which encrypted stream belongs to which room.
 
 **What it is not:** it has no accounts, no users, no content and no history. It never sees plaintext, keys or
-pairing codes. The only state it stores is a live pairing offer (`lookup` → room, with its expiry), deleted as soon
-as the offer expires (at most 5 minutes) or is withdrawn. Apart from alarms for its own deadlines, nothing else is
-written: rooms, channels and rate limits live in memory and in the open WebSockets. It logs no payloads, secrets or lookups, and Workers Logs are off
-(`wrangler.jsonc`), since they would record request URLs.
+pairing codes. It stores two things only: a live pairing offer (`lookup` → room, with its expiry), deleted as soon
+as the offer expires (at most 5 minutes) or is withdrawn, and a room's push counters (four numbers), deleted once
+their hour is over. Apart from alarms for its own deadlines, nothing else is written: rooms, channels and the other
+rate limits live in memory and in the open WebSockets. Push notifications pass through to Apple sealed for the
+device, and their tokens are never stored. It logs no payloads, secrets, lookups or push tokens, and Workers Logs
+are off (`wrangler.jsonc`), since they would record request URLs.
 
-The wire protocol is [docs/protocol.md](docs/protocol.md) (the relay implements §4). The design decisions are in
-[docs/design.md](docs/design.md).
+The wire protocol is [docs/protocol.md](docs/protocol.md) (the relay implements §4 and its part of §7). The design
+decisions are in [docs/design.md](docs/design.md).
 
 ## Run it locally
 
@@ -38,14 +40,15 @@ Check it with `curl http://localhost:8787/v1/health` (answers `ok`). Local Durab
 ## Test
 
 ```sh
-npm test            # Vitest inside the Workers runtime (workerd), every rule of protocol §4
+npm test            # Vitest inside the Workers runtime (workerd), every rule of protocol §4 and §7
 npm run typecheck   # tsc, strict
 ```
 
 Tests drive the real Worker over WebSockets (`exports.default.fetch` with `Upgrade: websocket`) and use
 `runDurableObjectAlarm`, `runInDurableObject` and `evictDurableObject` to reach timeouts, inspect storage and check that
 state survives hibernation. Time comes from `src/clock.ts`, which the tests freeze and move, so every expiry is exact
-and no test waits on a real timer.
+and no test waits on a real timer. APNs is a fake behind `transport` in `src/apns.ts`, and the tests sign with a P-256
+key they generate. `vitest.config.ts` blanks the APNs bindings, since the test pool also reads `.dev.vars`.
 
 ## Smoke test against a running relay
 
@@ -57,9 +60,13 @@ node scripts/smoke.mjs https://relay.example   # against any relay
 ```
 
 It plays a host with a random roomSecret, a device channel and a pairing channel opened through an offer, exchanges
-binary frames both ways and checks routing, status frames and close codes, then prints a PASS/FAIL line per check.
-It needs nothing but Node 22 and uses random rooms only. It asks for 10 upgrades, so running it more than about five
-times a minute from one address runs into the rate limit below (429).
+binary frames both ways and checks routing, status frames, a push and close codes, then prints a PASS/FAIL line per
+check. It needs nothing but Node 22 and uses random rooms only. It asks for 10 upgrades, so running it more than
+about five times a minute from one address runs into the rate limit below (429).
+
+The push goes to an all-zero device token, which belongs to no device. A relay without APNs credentials answers
+`503 NotConfigured`. A relay with them hands the push to APNs, which should refuse the token with
+`400 BadDeviceToken`; that answer proves the credentials and the connection to APNs work.
 
 ## Endpoints
 
@@ -86,6 +93,7 @@ Path parameters must be the canonical base64url form of 32 bytes (43 symbols); a
 | Traffic a device connection sends, per 10 s | 400 frames and 4 MiB | close `4429` |
 | Traffic the host connection sends (all its channels), per 10 s | 4000 frames and 32 MiB | close `4429` |
 | New WebSocket upgrades per client address | burst of 60, then 1 per second | HTTP `429`, `Retry-After: 1` |
+| Pushes per room | 30 a minute and 300 an hour | `pushed` with status `429`, nothing sent |
 
 - The traffic budget counts frames the relay receives on a connection. Keep-alives (`{"t":"ping"}` exactly) are
   answered by the runtime without waking the room and do not count. The host's connection carries all its channels,
@@ -94,17 +102,71 @@ Path parameters must be the canonical base64url form of 32 bytes (43 symbols); a
 - The upgrade limit is a token bucket per address in a small Durable Object (`UpgradeGate`), kept in memory only. It
   works the same under `wrangler dev` and deployed. IPv6 clients count per /64. Requests refused before the upgrade
   (`400`, `405`, `426`) cost nothing.
+- The push limits are two fixed windows, each starting with the first push after the previous one ended. They are
+  stored, so they hold across hibernation, and refused pushes do not count.
 - All numbers are in [src/limits.ts](src/limits.ts).
+
+## Push notifications
+
+Atelier asks the relay to wake a device with a `push` frame. The relay sends it to Apple Push Notification service
+(APNs) and answers `{"t":"pushed","id":…,"status":S,"reason":…}` (protocol §7). The notification's text is sealed
+for the device: the relay forwards it without reading it.
+
+| Status | Meaning |
+|---|---|
+| APNs' own: `200`, `400 BadDeviceToken`, `410 Unregistered`, … | what APNs answered |
+| `429` | the room's push limit (above) |
+| `502 Unreachable`, `502 Timeout` | APNs could not be reached, or did not answer within 10 s |
+| `503 NotConfigured` | the relay has no APNs credentials, or its key does not load |
+
+The relay needs an APNs authentication key from developer.apple.com: the `.p8` file, its 10-character key id, and
+the team id. The key works for both APNs environments. The topic, the app's bundle id `app.atelier.ios`, is the
+plain var `APNS_TOPIC` in `wrangler.jsonc`.
+
+**Locally**, the secrets go in `.dev.vars` (git-ignored), with the `.p8` file's lines inside double quotes:
+
+```sh
+APNS_KEY_P8="-----BEGIN PRIVATE KEY-----
+<the lines of the .p8 file>
+-----END PRIVATE KEY-----"
+APNS_KEY_ID=<key id>
+APNS_TEAM_ID=<team id>
+```
+
+Under `wrangler dev`, though, the relay can't reach APNs. workerd's local `fetch` speaks HTTP/1.1, and APNs speaks
+HTTP/2 only, so a configured local relay answers `502 Unreachable`. Without `.dev.vars` it answers
+`503 NotConfigured`, which is what the smoke test expects. The tests never need either: they use a fake APNs.
+
+**On Cloudflare** (the product owner, with the Cloudflare login of *Deploying*), each secret is set once:
+
+```sh
+npx wrangler secret put APNS_KEY_P8 < AuthKey_<key id>.p8
+npx wrangler secret put APNS_KEY_ID
+npx wrangler secret put APNS_TEAM_ID
+```
+
+Then `node scripts/smoke.mjs https://relay.useatelier.dev` should report that the relay reached APNs
+(`400 BadDeviceToken`). If it reports `502`, the deployed Worker can't reach APNs over HTTP/2 either.
+
+- The provider token (an ES256 JWT that WebCrypto signs) is shared by every room in an isolate, and reused for at
+  most 50 minutes, or until APNs reports `ExpiredProviderToken`. APNs refuses a key whose tokens are renewed more
+  often than every 20 minutes.
+- The request to APNs runs beside the room's queue, so terminal traffic keeps flowing while APNs answers. `pushed`
+  goes to the connection that sent the `push`; if that connection is gone, the answer is dropped.
+- Without credentials the relay counts nothing: it has nothing to send. Its own `429` carries no reason. Of APNs'
+  error bodies, only a single-word `reason` is passed on.
 
 ## How it is built
 
 | File | What |
 |---|---|
 | `src/index.ts` | The Worker: validates every request, rate-limits upgrades, resolves lookups, hands upgrades to rooms. |
-| `src/room.ts` | `Room`, one Durable Object per roomId: host auth, device channels, routing, status, offers, limits, timeouts. |
+| `src/room.ts` | `Room`, one Durable Object per roomId: host auth, device channels, routing, status, offers, pushes, limits, timeouts. |
 | `src/offer.ts` | `Offer`, one Durable Object per lookup: the index from a pairing lookup to its room, until it expires. |
 | `src/gate.ts` | `UpgradeGate`, one Durable Object per client address: the upgrade token bucket. |
-| `src/frames.ts` | Strict parsing of host and device text frames. |
+| `src/frames.ts` | Strict parsing of host and device text frames, `push` included. |
+| `src/apns.ts` | The APNs client: credentials, the ES256 provider token, one request per push, the answer for the host. |
+| `src/push.ts` | The per-room push limits: two counted windows. |
 | `src/auth.ts` | The roomSecret check (SHA-256, constant-time comparison). |
 | `src/ids.ts`, `src/address.ts` | Base64url ids; rate-limit keys from client addresses. |
 | `src/limits.ts`, `src/codes.ts`, `src/clock.ts` | The protocol's numbers, close codes, and the clock tests move. |
@@ -130,8 +192,8 @@ Behaviour the protocol leaves to the relay:
 ## Deploying (later)
 
 Deploying needs the product owner's Cloudflare login (`npx wrangler login`), then `npm run deploy`
-(`wrangler deploy`), and the custom domain `relay.useatelier.dev` attached to the Worker. It runs on the Workers Free
-plan. Nothing has been deployed from this repository yet.
+(`wrangler deploy`), the custom domain `relay.useatelier.dev` attached to the Worker, and the APNs secrets of *Push
+notifications*. It runs on the Workers Free plan. Nothing has been deployed from this repository yet.
 
 ## Maintaining
 
