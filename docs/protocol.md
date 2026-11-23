@@ -280,8 +280,17 @@ Account = { "id": string, "name": string, "color": 1…8 | null, "default": bool
 | `{"t":"resume","rid":N,"id":…}` | resume a listed resumable; answered with `created` and the new terminal's id |
 | `{"t":"dismiss","rid":N,"id":…}` | dismiss a listed resumable |
 | `{"t":"push","rid":N,"token":"…"\|null,"env":"sandbox"\|"production","key":"…"}` | register this device for push notifications (§7), replacing an earlier registration; `token: null` unregisters (`env` and `key` then left out) |
+| `{"t":"workspace","rid":N,"project":…,"name"?:…}` | create a workspace in that project, as Atelier's New Workspace does (it turns workspaces on there when they were off); answered with `created` and the new place's id |
+| `{"t":"activity","rid":N,"project":…,"workspace":…,"name"?:…}` | create an activity in that workspace, as Atelier's New Activity does (it turns activities on when they were off); answered with `created` and the new place's id |
+| `{"t":"renamePlace","rid":N,"project":…,"place":…,"name":…}` | rename a workspace or an activity (1…60 chars) |
+| `{"t":"move","rid":N,"id":…,"place":…}` | move a session, terminal or resumable into a workspace or activity of its own project, as dragging its row there in Atelier does |
 
 `cols` and `rows` are integers 2…1000. Input to a terminal the device has not attached is refused (`error`, `invalid`).
+
+Workspaces and activities live in the project's window: for `workspace`, `activity`, `renamePlace` and `move` the
+host opens that project's window when it is closed, applies the change there exactly as its own menus and drags would,
+and the device sees the result in the next `layout`. Omitted names get Atelier's defaults ("Workspace N", "New
+activity").
 
 ### 6.3 Terminal size
 
@@ -297,7 +306,8 @@ down to fit, with an action to take the size back.
 ### 6.4 Limits (host side)
 
 - At most 200 messages per second and 1 MiB of `input` per second per channel; creating at most 10 sessions per
-  minute per channel; `answer`, `rename`, `close`, `resume` and `dismiss` together at most 30 per minute; `push` at
+  minute per channel; `answer`, `rename`, `close`, `resume`, `dismiss`, `workspace`, `activity`, `renamePlace` and `move` together at
+  most 30 per minute; `push` at
   most 5 per minute. Beyond: `error` with `busy`; sustained abuse closes the channel.
 - When more than 8 MiB of output is queued for a channel (a slow link), the host closes the channel; the device
   reconnects and attaches again.
