@@ -23,3 +23,10 @@ forwards end-to-end encrypted bytes it cannot read. [README.md](README.md) says 
 - npm 10.9 can't resolve this dependency tree from scratch: change dependencies with `npx npm@11 install
   --save-exact --save-dev <pkg>@<version>` (README › Maintaining).
 - `compatibility_date` is capped by the workerd bundled with `@cloudflare/vitest-pool-workers`: move both together.
+- APNs speaks HTTP/2 only and `wrangler dev`'s outbound `fetch` speaks HTTP/1.1: a local relay with APNs credentials
+  always answers `pushed` 502 `Unreachable`. Tests replace `transport` in `src/apns.ts`; real delivery is checked on a
+  deployed Worker (the smoke test's push check).
+- The test pool reads `.dev.vars`: `vitest.config.ts` blanks the APNs bindings, and tests set credentials on `env`
+  themselves.
+- A test can't hand a Durable Object a `Response` or a promise made in the test's own context: build fake responses
+  inside the mock, and release delayed answers with `runInDurableObject`.
