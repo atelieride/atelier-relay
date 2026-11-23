@@ -316,8 +316,9 @@ The device arranges a project's rows as Atelier's sidebar does, from `layout`, `
 - **Sections in a group**, in this order:
   - Claude sessions (`claude` true). With `groupByState`: the sections Needs you, Ready for review, Working, Idle (by
     `section`); in each, pinned rows first, then the row that entered that section most recently (the device keeps
-    when it saw each row enter; rows first seen together order by `lastMessageAt`, newest first); Idle keeps the
-    manual order. Without it: one section "Sessions" in manual order.
+    when it saw each row enter; rows first seen together order by `lastMessageAt`, newest first). Idle differs: after
+    its pinned rows come the rows not in `order.sessions` (most recently entered first), then the rows in
+    `order.sessions` in that order. Without `groupByState`: one section "Sessions" in manual order.
   - Resume: the group's resumables, pinned first, then newest first.
   - Terminals: plain terminals in manual order.
 - **Manual order**: rows listed in `order.sessions` / `order.terminals` in that order, then the others oldest first;
