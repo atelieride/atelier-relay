@@ -82,7 +82,7 @@ Path parameters must be the canonical base64url form of 32 bytes (43 symbols); a
 | Device channels per room (`device` and `pair` together) | 8 | close `4429` |
 | Live offers per room | 2, `ttl` 1…300 s | a third replaces the oldest |
 | Binary payload | 65535 bytes (plus the 4-byte channel header from the host) | close `4413` |
-| Text frame | 1024 UTF-8 bytes | close `4413` |
+| Text frame | 1024 UTF-8 bytes from a device, 4096 from the host (a `push` carries a sealed payload) | close `4413` |
 | Traffic a device connection sends, per 10 s | 400 frames and 4 MiB | close `4429` |
 | Traffic the host connection sends (all its channels), per 10 s | 4000 frames and 32 MiB | close `4429` |
 | New WebSocket upgrades per client address | burst of 60, then 1 per second | HTTP `429`, `Retry-After: 1` |

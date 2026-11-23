@@ -1,7 +1,7 @@
 // Strict parsing of the text frames hosts and devices may send (protocol §4.1, §4.2). A frame
 // that is not exactly one of these shapes is malformed: no missing fields, no extra ones.
 import { isId } from "./ids";
-import { MAX_CHANNEL_ID, MAX_TEXT_BYTES, OFFER_TTL_MAX_S, OFFER_TTL_MIN_S } from "./limits";
+import { MAX_CHANNEL_ID, OFFER_TTL_MAX_S, OFFER_TTL_MIN_S } from "./limits";
 
 export type HostFrame =
   | { t: "auth"; secret: string }
@@ -14,11 +14,12 @@ export type DeviceFrame = { t: "ping" };
 
 const encoder = new TextEncoder();
 
-export function textTooLarge(text: string): boolean {
+/** True when `text` takes more than `maxBytes` bytes of UTF-8. */
+export function textTooLarge(text: string, maxBytes: number): boolean {
   // Every UTF-16 code unit takes at least one UTF-8 byte and at most three.
-  if (text.length > MAX_TEXT_BYTES) return true;
-  if (text.length * 3 <= MAX_TEXT_BYTES) return false;
-  return encoder.encode(text).byteLength > MAX_TEXT_BYTES;
+  if (text.length > maxBytes) return true;
+  if (text.length * 3 <= maxBytes) return false;
+  return encoder.encode(text).byteLength > maxBytes;
 }
 
 type Fields = Record<string, unknown>;

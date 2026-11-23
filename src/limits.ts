@@ -18,8 +18,9 @@ export const OFFER_TTL_MAX_S = 300;
 /** One Noise message per binary frame. Frames from the host also carry the 4-byte channel header. */
 export const MAX_BINARY_PAYLOAD = 65_535;
 export const CHANNEL_HEADER_BYTES = 4;
-/** Text frames, in UTF-8 bytes. */
-export const MAX_TEXT_BYTES = 1024;
+/** Text frames, in UTF-8 bytes. The host's are larger: a `push` carries a sealed payload. */
+export const DEVICE_MAX_TEXT_BYTES = 1024;
+export const HOST_MAX_TEXT_BYTES = 4096;
 
 /** Traffic a connection may send to the relay per window (4429 beyond). */
 export const TRAFFIC_WINDOW_MS = 10_000;

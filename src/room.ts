@@ -12,8 +12,10 @@ import {
   CHANNEL_HEADER_BYTES,
   DEVICE_MAX_BYTES,
   DEVICE_MAX_FRAMES,
+  DEVICE_MAX_TEXT_BYTES,
   HOST_MAX_BYTES,
   HOST_MAX_FRAMES,
+  HOST_MAX_TEXT_BYTES,
   HOST_WAIT_MS,
   MAX_BINARY_PAYLOAD,
   MAX_CHANNEL_ID,
@@ -474,11 +476,11 @@ function openFrame(state: ChannelState): string {
   );
 }
 
-/** Text over 1024 UTF-8 bytes, or a binary payload over 65535 bytes (behind the channel header, from the host). */
+/** Text over 4096 UTF-8 bytes from the host or 1024 from a device, or a binary payload over 65535 bytes (behind the channel header, from the host). */
 function tooLarge(state: SocketState, message: string | ArrayBuffer): boolean {
-  if (typeof message === "string") return textTooLarge(message);
-  const header = state.role === "host" ? CHANNEL_HEADER_BYTES : 0;
-  return message.byteLength > header + MAX_BINARY_PAYLOAD;
+  const host = state.role === "host";
+  if (typeof message === "string") return textTooLarge(message, host ? HOST_MAX_TEXT_BYTES : DEVICE_MAX_TEXT_BYTES);
+  return message.byteLength > (host ? CHANNEL_HEADER_BYTES : 0) + MAX_BINARY_PAYLOAD;
 }
 
 function send(ws: WebSocket, data: string | ArrayBuffer | Uint8Array): void {

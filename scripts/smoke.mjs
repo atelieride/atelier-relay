@@ -264,7 +264,8 @@ const checks = [
     state.host.send('{"t":"hello"}');
     expectEqual((await state.host.closed()).code, 4400, "malformed");
     const host = await openHost(id);
-    host.send(`{"t":"ping"${" ".repeat(1024)}}`);
+    // 4097 bytes: one more than a host text frame may carry.
+    host.send(`{"t":"ping"${" ".repeat(4085)}}`);
     expectEqual((await host.closed()).code, 4413, "oversized");
   }],
 ];

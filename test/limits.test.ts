@@ -109,27 +109,40 @@ describe("frame sizes", () => {
     expect((await host.closed()).code).toBe(4400);
   });
 
-  it("accepts text frames of 1024 bytes and closes with 4413 beyond, counting UTF-8 bytes", async () => {
+  it("accepts host text frames of 4096 bytes and closes with 4413 beyond, counting UTF-8 bytes", async () => {
     const id = await newIdentity();
     const host = await openHost(id);
-    host.send(paddedPing(1024));
+    host.send(paddedPing(4096));
     expect(await host.text()).toBe('{"t":"pong"}');
-    host.send(paddedPing(1025));
+    host.send(paddedPing(4097));
     expect((await host.closed()).code).toBe(4413);
 
     const again = await openHost(id);
-    const { device } = await openDevice(id.roomId, again);
-    device.send(paddedPing(1024));
-    expect(await device.text()).toBe('{"t":"pong"}');
+    // 2049 characters, 4098 bytes.
+    again.send("é".repeat(2049));
+    expect((await again.closed()).code).toBe(4413);
+  });
+
+  it("accepts device text frames of 1024 bytes and closes with 4413 beyond, counting UTF-8 bytes", async () => {
+    const id = await newIdentity();
+    const host = await openHost(id);
+    const first = await openDevice(id.roomId, host);
+    first.device.send(paddedPing(1024));
+    expect(await first.device.text()).toBe('{"t":"pong"}');
+    first.device.send(paddedPing(1025));
+    expect((await first.device.closed()).code).toBe(4413);
+    expect(await host.json()).toEqual({ t: "closed", ch: first.ch });
+
+    const { device } = await openDevice(id.roomId, host);
     // 513 characters, 1026 bytes.
     device.send("é".repeat(513));
     expect((await device.closed()).code).toBe(4413);
   });
 
-  it("closes a host that sends a text frame over 1024 bytes before auth with 4413", async () => {
+  it("closes a host that sends a text frame over 4096 bytes before auth with 4413", async () => {
     const id = await newIdentity();
     const host = await connect(`/v1/host/${id.roomId}`);
-    host.send(JSON.stringify({ t: "auth", secret: id.secret }) + " ".repeat(1024));
+    host.send(JSON.stringify({ t: "auth", secret: id.secret }) + " ".repeat(4096));
     expect((await host.closed()).code).toBe(4413);
   });
 });
