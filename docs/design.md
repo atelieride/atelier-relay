@@ -142,3 +142,73 @@ Pairing by account was set aside for later; QR and typed code first (decided wit
 Exact component structure, file names inside each module, styling details within Aurora, reconnect timings, how the
 fake host and the fake phone are organised, and anything protocol.md and this document leave open, as long as it
 keeps their rules.
+
+## v1.1: the phone shows what the sidebar shows
+
+Decided with the product owner after trying v1 on the Simulator: the phone should carry everything Atelier knows
+about sessions, arranged as the desktop arranges it, plus push notifications, before anything goes online. Protocol
+§6.1, §6.2, §6.5 and §7 hold the contract.
+
+### Goals
+
+- **The same arrangement as the sidebar**: workspaces, their activities (in their colors), and the sections Needs you
+  / Ready for review / Working / Idle when grouping by state, Resume, Terminals; pins and manual order as on the Mac.
+- **Everything a row shows on the Mac**: the session's color, what it is doing or waiting for, the context ring, model,
+  account, Plan/Bypass, subagents, ports, the pull request and its checks, cost, "28m ago"; and on top the 5-hour and
+  7-day limits of each Claude account with the time to reset.
+- **Actions**: Allow / Deny a permission straight from the row (acted on only while that same request is still
+  pending), Resume and Dismiss, Rename, Close (confirmed on the phone), New session inside a workspace or activity with
+  a choice of account.
+- **Push notifications** with the app closed: a session waiting, finished, stopped with an error. The phone rings
+  **only while the user is away from the Mac** (the Mac idle for 2 minutes or its screen locked); Settings › iPhone in
+  Atelier chooses the events (all three on by default; "finished" honours Atelier's "only after working for") and can
+  turn the "only when away" rule off. The text is sealed for the phone: neither the relay nor Apple reads it. A tap
+  opens the session.
+- **iPhone Duo from the start**: folded, the content fills the left and the actions sit in a vertical rail on the
+  right, under the clock, where the system puts its own status column and Dock; unfolded, the list and the terminal
+  side by side. Touch ID unlocks it. Every screen is checked on an iPhone 17 Pro simulator and on an iPhone Duo one.
+
+### Non-goals (still)
+
+Editor, files, diffs, git, Settings from the phone; Ask; answering a question (AskUserQuestion) or a plan from the row
+(they open the terminal); actions inside a notification; Android; accounts.
+
+### Decisions
+
+**Atelier.**
+- Workspaces, activities, pins, manual order and group-by-state live in each project window's renderer
+  (localStorage). The project's main window sends a snapshot of them to main whenever they change (one new IPC,
+  strict schema, app pages only); main keeps the last one per project, persists it in `ATELIER_HOME/remote/layouts.json`
+  (0600, atomic) so the phone has it while the window is closed, and sends `layout`. Nothing in the desktop's own
+  behaviour changes.
+- `section` and `detail` are computed in main with the same rules as the sidebar's grouping and row subtitle; a test
+  holds main's results equal to the renderer's for every state.
+- `wait` is a digest of the terminal id and the session's current wait (its state, wait kind, activity and last
+  update), so an `answer` meant for an earlier request is refused.
+- New sessions from the phone join their `place` through the project's window when it is open; otherwise they land
+  where Atelier puts new rows (the place in front).
+- Push decisions reuse Atelier's own notification trackers (waiting, finished after the minimum working time,
+  error), grouped the same way, at most one notice per session every 30 s. "Away" comes from the system's idle time
+  and lock state.
+- The account list and usage come from Atelier's accounts and the status-line usage it already collects: names and
+  colors only.
+
+**iOS app.**
+- The grouping of §6.5 as a pure, unit-tested model in AtelierCore; the views only draw it.
+- A notification service extension target and an app group shared with the app, for the push keys. The app asks for
+  notification permission after the first pairing, with a short explanation, and registers with the host on every
+  connection (tokens change).
+- Adaptive layout by size class and by the window's safe area: the Duo's folded screen has its status column on the
+  right, which becomes the action rail. A dedicated "Atelier Test Duo" simulator (never the user's own Duo).
+
+**Relay.**
+- `push` on the host connection; APNs over HTTPS with an ES256 provider token signed by WebCrypto from secrets
+  (`APNS_KEY_P8`, `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_TOPIC`), never logged; per-room counters as the only new
+  state. The first step is a spike proving APNs is reachable from `wrangler dev` and from a deployed Worker (APNs
+  speaks HTTP/2 only).
+
+### What the product owner provides, when the code is ready
+
+On developer.apple.com: the App ID `app.atelier.ios` with Push Notifications and an App Group, the extension's App ID,
+and an APNs authentication key (`.p8`, its key id, the team id). Until then pushes are tested with `simctl push`
+(the extension and the tap) and the relay against a mocked APNs.

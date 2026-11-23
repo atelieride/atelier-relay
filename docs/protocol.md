@@ -88,8 +88,10 @@ Host → relay text frames:
 | `{"t":"withdraw","lookup":"…"}` | remove an offer now |
 | `{"t":"close","ch":N,"code":C}` | close device channel `N` with close code `C` (4000…4999) |
 | `{"t":"ping"}` | keep-alive; the relay answers `{"t":"pong"}` without waking any state |
+| `{"t":"push","id":"…","to":"…","env":"sandbox"\|"production","k":"…","p":"…","c":"…"}` | send a push notification to a device (§7); `c` (collapse key) is optional |
 
-Relay → host text frames: `ready`, `open` (above), `{"t":"closed","ch":N}` when a device channel ends, `pong`.
+Relay → host text frames: `ready`, `open` (above), `{"t":"closed","ch":N}` when a device channel ends, `pong`,
+`{"t":"pushed","id":"…","status":S,"reason":"…"}` once per `push` (§7).
 
 Binary frames in both directions carry device traffic: `[channel id, 4 bytes big-endian][payload]`.
 
@@ -104,7 +106,8 @@ Binary frames in both directions carry device traffic: `[channel id, 4 bytes big
 
 ### 4.3 Limits and close codes
 
-- Binary payload ≤ 65535 bytes (one Noise message); text frames ≤ 1024 bytes; anything larger closes with `4413`.
+- Binary payload ≤ 65535 bytes (one Noise message); text frames ≤ 1024 bytes from a device and ≤ 4096 bytes from
+  the host (a `push` carries a sealed payload); anything larger closes with `4413`.
 - At most 8 device channels per room (`4429` beyond). Traffic sent to the relay, per 10 s: a device connection at
   most 400 frames and 4 MiB; the host connection, which carries every channel, at most 4000 frames and 32 MiB
   (`4429` beyond). Per IP, new WebSocket upgrades are rate limited (`429` before the upgrade).
@@ -126,7 +129,8 @@ Binary frames in both directions carry device traffic: `[channel id, 4 bytes big
 ### 4.4 What the relay keeps
 
 Nothing about content. Live offers (`lookup` → room, with expiry) are the only state, and they expire within 5
-minutes. Logs carry no payloads, no secrets, and no lookups.
+minutes, plus the per-room push counters of §7. Push tokens and sealed payloads pass through without being stored.
+Logs carry no payloads, no secrets, no lookups and no push tokens.
 
 ## 5. Secure channel (Noise)
 
@@ -180,7 +184,9 @@ Identifiers:
 |---|---|
 | `{"t":"welcome","host":{"name":…,"platform":…},"room":"<roomId>"}` | first message on every accepted channel; `room` only on `pair` channels |
 | `{"t":"denied","reason":"declined"\|"expired"\|"unknown-device"\|"disabled"}` | pairing refused; the channel closes right after |
-| `{"t":"state","projects":[Project],"sessions":[Session]}` | right after `welcome`, then whenever anything in it changes (coalesced, at most every 200 ms) |
+| `{"t":"state","projects":[Project],"sessions":[Session],"resumables":[Resumable]}` | right after `welcome`, then whenever anything in it changes (coalesced, at most every 200 ms) |
+| `{"t":"layout","project":…,"layout":Layout\|null}` | after the first `state`, once per listed project, then whenever a project's layout changes (§6.5) |
+| `{"t":"usage","accounts":[Account]}` | after the first `state`, then whenever it changes (coalesced, at most every second) |
 | `{"t":"snapshot","id":…,"cols":C,"rows":R,"data":"…"}` | answer to `attach`: the terminal's screen as escape sequences |
 | `{"t":"out","id":…,"data":"…"}` | terminal output after the snapshot, in order, nothing lost or duplicated |
 | `{"t":"size","id":…,"cols":C,"rows":R}` | the terminal's size changed (another view took it, §6.3) |
@@ -191,17 +197,71 @@ Identifiers:
 
 ```
 Project = { "id": string, "name": string, "color": 1…8 | null, "open": boolean }
-Session = { "id": string, "project": string, "title": string, "claude": boolean,
-            "state": "idle" | "running" | "waiting" | "done" | "error",
-            "waitingFor"?: "permission" | "question", "createdAt": number /* ms */ }
+
+Session = {
+  "id": string, "project": string, "title": string, "claude": boolean,
+  "state": "idle" | "running" | "waiting" | "done" | "error",
+  "waitingFor"?: "permission" | "question",
+  "createdAt": number,                  // ms
+  "section": "needs" | "review" | "working" | "idle",
+  "color": "#RRGGBB",                   // the session's own color (its avatar in Atelier)
+  "starting"?: true,                    // a Claude session still starting (it reads as a Claude session already)
+  "unread"?: true,                      // finished or stopped, not looked at in Atelier yet
+  "detail"?: string,                    // the second line Atelier shows for it, ≤ 120 chars (below)
+  "permission"?: string,                // while waiting for a permission: what for, e.g. "Bash npm test", ≤ 60 chars
+  "wait"?: string,                      // while waiting: an opaque key of this very wait (see `answer`)
+  "lastMessageAt"?: number,             // ms: the last prompt or reply
+  "model"?: string,                     // e.g. "Opus 5.5"
+  "contextPct"?: number,                // 0…100: how much of the context window is used
+  "mode"?: "plan" | "bypass",
+  "agents"?: number,                    // subagents running
+  "account"?: string,                   // an Account id (from `usage`), only when not the default account
+  "folder"?: string,                    // the folder or worktree name when it isn't the project's root: a name, never a path
+  "command"?: string,                   // plain terminals: the foreground program's name, e.g. "npm", never its arguments
+  "ports"?: [{ "port": number, "name"?: string }],
+  "pr"?: { "number": number, "title": string, "state": "open" | "draft" | "merged" | "closed",
+           "checks"?: "pass" | "fail" | "pending" },
+  "cost"?: { "usd": number, "added": number, "removed": number }
+}
+
+Resumable = { "id": string, "project": string, "title": string, "color": "#RRGGBB", "endedAt": number,
+              "lastMessageAt"?: number, "account"?: string }
+
+Layout = {
+  "groupByState": boolean,
+  "pins": [string],                                   // session, terminal and resumable ids
+  "order": { "sessions": [string], "terminals": [string] },   // the manual order of rows
+  "workspaces"?: {                                    // absent when workspaces are off in that project
+    "active": string,                                 // the place in front
+    "activities": boolean,                            // whether Atelier shows activities
+    "places": [{ "id": string, "name": string, "color": 1…8, "folder"?: string,
+                 "parent"?: string, "open": boolean }],   // sidebar order; `parent` marks an activity
+    "members": { "<session, terminal or resumable id>": "<place id>" }
+  }
+}
+
+Account = { "id": string, "name": string, "color": 1…8 | null, "default": boolean,
+            "fiveHour"?: { "pct": number, "resetsAt": number /* ms */ },
+            "sevenDay"?: { "pct": number, "resetsAt": number },
+            "updatedAt"?: number }
 ```
 
 - `projects`: every project with an open window, every project with a live terminal, then Atelier's recent projects,
   without duplicates, in that order. `open` says whether its window is open. `color` is the project's window color
   (null when project colors are off).
 - `sessions`: the terminals Atelier shows in those projects (popped-out ones included). `state` is the state Atelier
-  shows the user (background work counts as running; a limit-paused session is idle). `waitingFor` is present only
-  while waiting.
+  shows the user (background work counts as running; a limit-paused session is idle). `waitingFor`, `permission` and
+  `wait` are present only while waiting. `section` is the group Atelier's sidebar puts it in when grouping by state:
+  `needs` (waiting for a permission or a question, or stopped with an error other than a usage limit), `review` (done
+  and unread), `working` (running, or paused at a usage limit), `idle` (the rest).
+- `detail` is the same line as Atelier's sidebar row, in English: "Compacting…", "Needs permission: Bash npm test",
+  "Has a question", "Usage limit · continues at 15:45", "Stopped: Rate limit", "In background · tests", what it is
+  doing ("Edit README.md"), "Starting…".
+- `resumables`: the sessions Atelier offers to resume in those projects, newest first.
+- `usage`: the default Claude account and every account configured in Atelier, with their 5-hour and 7-day limits when
+  known (a window whose reset has passed is left out). Accounts are names and colors, never directories.
+- `layout`: how the project's sidebar is arranged, as its window last showed it; `null` while Atelier has never shown
+  that project with iPhone access on. Ids in it that no longer exist are ignored.
 
 ### 6.2 Device → host
 
@@ -211,7 +271,13 @@ Session = { "id": string, "project": string, "title": string, "claude": boolean,
 | `{"t":"detach","id":…}` | stop watching |
 | `{"t":"input","id":…,"data":"…"}` | type into an attached terminal (≤ 64 KiB per message) |
 | `{"t":"resize","id":…,"cols":C,"rows":R}` | the device's view changed size |
-| `{"t":"create","rid":N,"project":…,"kind":"claude"\|"terminal"}` | start a session in a listed project, exactly as Atelier's own New Session / New Terminal would there (same command, account, flags and profile); answered with `created` |
+| `{"t":"create","rid":N,"project":…,"kind":"claude"\|"terminal","place"?:…,"account"?:…}` | start a session in a listed project, exactly as Atelier's own New Session / New Terminal would there (same command, account, flags and profile); answered with `created`. `place`: a workspace or activity of that project's layout, which the new row joins; `account`: an Account id (Claude sessions only) |
+| `{"t":"answer","rid":N,"id":…,"wait":"…","choice":"allow"\|"deny"}` | answer a permission request without attaching. The host acts only if the session is still waiting for a permission with that same `wait`, exactly as choosing the prompt's first option (allow once) or pressing Esc (deny) in Atelier; otherwise `error` `busy` "The request changed" |
+| `{"t":"rename","rid":N,"id":…,"name":"…"}` | rename a session or terminal as Atelier's Rename does (≤ 60 chars; `""` gives back the automatic name) |
+| `{"t":"close","rid":N,"id":…}` | close a session or terminal as closing its tab in Atelier does (the device asks its user first) |
+| `{"t":"resume","rid":N,"id":…}` | resume a listed resumable; answered with `created` and the new terminal's id |
+| `{"t":"dismiss","rid":N,"id":…}` | dismiss a listed resumable |
+| `{"t":"push","rid":N,"token":"…"\|null,"env":"sandbox"\|"production","key":"…"}` | register this device for push notifications (§7), replacing an earlier registration; `token: null` unregisters (`env` and `key` then left out) |
 
 `cols` and `rows` are integers 2…1000. Input to a terminal the device has not attached is refused (`error`, `invalid`).
 
@@ -229,7 +295,60 @@ down to fit, with an action to take the size back.
 ### 6.4 Limits (host side)
 
 - At most 200 messages per second and 1 MiB of `input` per second per channel; creating at most 10 sessions per
-  minute per channel. Beyond: `error` with `busy`; sustained abuse closes the channel.
+  minute per channel; `answer`, `rename`, `close`, `resume` and `dismiss` together at most 30 per minute; `push` at
+  most 5 per minute. Beyond: `error` with `busy`; sustained abuse closes the channel.
 - When more than 8 MiB of output is queued for a channel (a slow link), the host closes the channel; the device
   reconnects and attaches again.
-- The device can't name paths, commands, accounts or profiles: only listed projects and terminals.
+- The device can't name paths, commands, accounts' directories or profiles: only listed projects, places, accounts,
+  terminals and resumables.
+
+### 6.5 Grouping on the device
+
+The device arranges a project's rows as Atelier's sidebar does, from `layout`, `sessions` and `resumables`:
+
+- **Groups.** With `workspaces`: one group per workspace (a place without `parent`), in `places` order; inside it its
+  activities (places whose `parent` is that workspace) when `activities` is true, each a group of its own, then the
+  workspace's own rows. A row belongs to `members[id]` when that place exists, otherwise to `active`. Without
+  `workspaces` (or with `layout` null), the project is one group without a head. A group's `open` is where its fold
+  starts; folding on the device is the device's own.
+- **Sections in a group**, in this order:
+  - Claude sessions (`claude` true). With `groupByState`: the sections Needs you, Ready for review, Working, Idle (by
+    `section`); in each, pinned rows first, then the row that entered that section most recently (the device keeps
+    when it saw each row enter; rows first seen together order by `lastMessageAt`, newest first); Idle keeps the
+    manual order. Without it: one section "Sessions" in manual order.
+  - Resume: the group's resumables, pinned first, then newest first.
+  - Terminals: plain terminals in manual order.
+- **Manual order**: rows listed in `order.sessions` / `order.terminals` in that order, then the others oldest first;
+  pinned rows (`pins`) before the rest.
+- **A folded group's dot**: the first that applies of waiting (a row in Needs you), working, done (a row in Ready for
+  review), something to resume.
+
+## 7. Push notifications
+
+The device can ask a host to wake it with notifications while the app is closed. The relay forwards them to Apple
+Push Notification service (APNs); what they say is sealed for the device, so neither the relay nor Apple can read it.
+
+- **Device**: generates `pushKey`, 32 random bytes, per paired host, kept in its Keychain where its notification
+  service extension can read it, and sends `{"t":"push","token":<APNs device token, hex>,"env":<APNs environment of
+  this build>,"key":<b64url pushKey>}`. `keyId = b64url(SHA-256("atelier-push-v1" ‖ pushKey)[0..8])` (11 chars).
+- **Host**: keeps each device's token, env and `pushKey` (encrypted at rest, like its own identity), forgets them when
+  the device is removed, unregisters or the relay reports the token dead, and decides when to notify (which events, and
+  only while its user is away from the computer, as its settings say). Each notice is the plaintext
+  `{"v":1,"kind":"waiting"|"done"|"error","title":…,"subtitle":<project name>,"body":…,"project":…,"id":<terminal id>,"at":<ms>}`
+  (≤ 1024 bytes of UTF-8; `title` ≤ 80 chars, `body` ≤ 200), sealed as
+  `p = b64url(nonce ‖ AES-256-GCM(pushKey, nonce, plaintext, aad = "atelier-push-v1" ‖ keyId))` with a random 12-byte
+  nonce. It sends the relay `{"t":"push","id":<16 random bytes, b64url>,"to":<token>,"env":…,"k":keyId,"p":p}`, plus
+  `"c":<collapse key>` (≤ 64 chars of `[A-Za-z0-9_-]`) when a newer notice about the same session should replace an
+  older one.
+- **Relay**: accepts `push` only on an authenticated host connection, and checks its fields (`to`: 64…200 hex digits;
+  `env`; `k`: 11 chars; `p`: ≤ 2048 chars of base64url; `c`). Per room at most 30 pushes a minute and 300 an hour;
+  beyond, it answers status 429 and sends nothing. Otherwise it sends APNs `POST /3/device/<to>` on
+  `api.push.apple.com` (`api.sandbox.push.apple.com` for `sandbox`) with a provider token (ES256 JWT from the relay's
+  APNs key, key id and team id; reused for at most 50 minutes), `apns-topic` = the app's bundle id, `apns-push-type:
+  alert`, `apns-priority: 10`, `apns-expiration` one hour ahead, `apns-collapse-id` = `c`, and the body
+  `{"aps":{"alert":{"title":"Atelier","body":"A session needs you"},"sound":"default","mutable-content":1},"k":…,"p":…}`.
+  It answers `{"t":"pushed","id":…,"status":<APNs HTTP status>,"reason":<APNs reason, when any>}`; a relay without
+  APNs credentials answers status 503 with reason `NotConfigured`.
+- **Device again**: the notification service extension finds `pushKey` by `k`, opens `p`, and shows its `title`,
+  `subtitle` and `body`, threaded by project; a tap opens that session. When it cannot open `p` (unknown key, altered
+  payload) the generic text stays. The app shows no banner for the session already on its screen.
