@@ -1,4 +1,4 @@
-import { runInDurableObject } from "cloudflare:test";
+import { evictDurableObject, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { transport } from "../src/apns";
@@ -389,5 +389,102 @@ describe("APNs requests", () => {
     bindings.APNS_KEY_P8 = "not a key";
     await push(host);
     for (const spy of logged) expect(spy).not.toHaveBeenCalled();
+  });
+});
+
+describe("push limits", () => {
+  /** Sends `count` pushes at once and expects every answer to have `status`. */
+  async function pushes(host: Peer, count: number, status: number): Promise<void> {
+    const frames = Array.from({ length: count }, () => pushFrame());
+    for (const frame of frames) host.sendJson(frame);
+    const answers = [];
+    for (let i = 0; i < count; i++) answers.push((await host.json()) as { id: string; status: number });
+    expect(answers.map((a) => a.status)).toEqual(Array(count).fill(status));
+    expect(answers.map((a) => a.id).sort()).toEqual(frames.map((f) => f.id).sort());
+  }
+
+  async function refused(host: Peer): Promise<void> {
+    const frame = pushFrame();
+    host.sendJson(frame);
+    expect(await host.json()).toEqual({ t: "pushed", id: frame.id, status: 429 });
+  }
+
+  it("allows 30 pushes a minute per room, then answers 429 and sends nothing", async () => {
+    freezeClock();
+    const apns = await fakeApns();
+    const host = await openHost(await newIdentity());
+    await pushes(host, 30, 200);
+    await refused(host);
+    shiftClock(60_000 - 1);
+    await refused(host);
+    expect(apns.sent).toHaveLength(30);
+    shiftClock(60_000);
+    await pushes(host, 30, 200);
+    await refused(host);
+    expect(apns.sent).toHaveLength(60);
+  });
+
+  it("allows 300 pushes an hour per room, refused ones not counted", async () => {
+    freezeClock();
+    const apns = await fakeApns();
+    const host = await openHost(await newIdentity());
+    await pushes(host, 30, 200);
+    for (let i = 0; i < 5; i++) await refused(host);
+    for (let minute = 1; minute < 10; minute++) {
+      shiftClock(minute * 60_000);
+      await pushes(host, 30, 200);
+    }
+    // A fresh minute, but the hour is full.
+    shiftClock(10 * 60_000);
+    await refused(host);
+    shiftClock(60 * 60_000 - 1);
+    await refused(host);
+    expect(apns.sent).toHaveLength(300);
+    shiftClock(60 * 60_000);
+    await pushes(host, 30, 200);
+    expect(apns.sent).toHaveLength(330);
+  });
+
+  it("keeps counting across hibernation", async () => {
+    freezeClock();
+    const apns = await fakeApns();
+    const id = await newIdentity();
+    const host = await openHost(id);
+    await pushes(host, 30, 200);
+    await evictDurableObject(roomStub(id.roomId));
+    await refused(host);
+    expect(apns.sent).toHaveLength(30);
+  });
+
+  it("counts each room on its own", async () => {
+    freezeClock();
+    await fakeApns();
+    const busy = await openHost(await newIdentity());
+    const quiet = await openHost(await newIdentity());
+    await pushes(busy, 30, 200);
+    await refused(busy);
+    await pushes(quiet, 1, 200);
+  });
+
+  it("stores only two small counters, and forgets them once the hour is over", async () => {
+    freezeClock();
+    await fakeApns();
+    const id = await newIdentity();
+    const host = await openHost(id);
+    await pushes(host, 1, 200);
+    shiftClock(30_000);
+    await pushes(host, 1, 200);
+    const stored = () => runInDurableObject(roomStub(id.roomId), (_room, state) => [...state.storage.kv.list()]);
+    const counters = await stored();
+    expect(counters).toHaveLength(1);
+    expect(JSON.stringify(counters).length).toBeLessThan(120);
+
+    shiftClock(60 * 60_000 - 1);
+    await runDurableObjectAlarm(roomStub(id.roomId));
+    expect(await stored()).toEqual(counters);
+    shiftClock(60 * 60_000);
+    expect(await runDurableObjectAlarm(roomStub(id.roomId))).toBe(true);
+    expect(await stored()).toEqual([]);
+    expect(host.isClosed).toBe(false);
   });
 });

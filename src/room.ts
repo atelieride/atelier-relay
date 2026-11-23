@@ -1,5 +1,5 @@
-// One Room per roomId (protocol §4): the host's socket, the device channels, and the room's live
-// offers. Sockets use the WebSocket Hibernation API, so an idle room costs nothing: everything a
+// One Room per roomId (protocol §4): the host's socket, the device channels, the room's live
+// offers and its push counters. Sockets use the WebSocket Hibernation API, so an idle room costs nothing: everything a
 // socket needs after the object wakes up again lives in its attachment, and keep-alives are
 // answered by the runtime without running this code.
 import { DurableObject } from "cloudflare:workers";
@@ -24,6 +24,7 @@ import {
   MAX_OFFERS,
   TRAFFIC_WINDOW_MS,
 } from "./limits";
+import { countPush, windowsEnd, type PushWindows } from "./push";
 
 export type ChannelKind = "device" | "pair";
 
@@ -56,13 +57,14 @@ interface ChannelState extends SocketCommon {
 
 type SocketState = HostState | ChannelState;
 
-/** A live offer of this room, oldest first in storage. The room's only stored state. */
+/** A live offer of this room, oldest first in storage. With the push counters, the room's only stored state. */
 interface OfferEntry {
   lookup: string;
   expiresAt: number;
 }
 
 const OFFERS_KEY = "offers";
+const PUSH_KEY = "push";
 
 interface Live<S extends SocketState> {
   ws: WebSocket;
@@ -250,9 +252,13 @@ export class Room extends DurableObject<Cloudflare.Env> {
 
   // Push notifications (protocol §7)
 
-  private push(host: Live<HostState>, frame: PushFrame): void {
+  private async push(host: Live<HostState>, frame: PushFrame): Promise<void> {
     const credentials = apnsCredentials(this.env);
     if (!credentials) return send(host.ws, pushedFrame(frame.id, 503, "NotConfigured"));
+    const counted = countPush(this.ctx.storage.kv.get<PushWindows>(PUSH_KEY), clock.now());
+    if (!counted) return send(host.ws, pushedFrame(frame.id, 429));
+    this.ctx.storage.kv.put(PUSH_KEY, counted);
+    await this.reschedule();
     // APNs answers in its own time, outside the room's queue: frames keep flowing meanwhile.
     this.ctx.waitUntil(
       sendPush(credentials, frame).then(
@@ -413,6 +419,8 @@ export class Room extends DurableObject<Cloudflare.Env> {
       }
     }
     this.saveOffers(this.liveOffers());
+    const windows = this.ctx.storage.kv.get<PushWindows>(PUSH_KEY);
+    if (windows && windowsEnd(windows) <= now) this.ctx.storage.kv.delete(PUSH_KEY);
     await this.reschedule();
   }
 
@@ -424,8 +432,10 @@ export class Room extends DurableObject<Cloudflare.Env> {
     for (const { state } of this.sockets()) {
       consider(state.role === "host" ? (state.authed ? null : state.deadline) : state.deadline);
     }
-    // Stored offers get an alarm too, so their storage is emptied when they expire.
+    // Stored offers and push counters get an alarm too, so their storage is emptied when they expire.
     for (const o of this.ctx.storage.kv.get<OfferEntry[]>(OFFERS_KEY) ?? []) consider(o.expiresAt);
+    const windows = this.ctx.storage.kv.get<PushWindows>(PUSH_KEY);
+    if (windows) consider(windowsEnd(windows));
     return next;
   }
 

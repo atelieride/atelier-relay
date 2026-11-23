@@ -30,6 +30,12 @@ export const PUSH_KEY_ID_CHARS = 11; // 8 bytes of SHA-256 in base64url
 export const PUSH_PAYLOAD_MAX_CHARS = 2048; // the sealed notice, base64url
 export const PUSH_COLLAPSE_MAX_CHARS = 64; // APNs' limit for apns-collapse-id
 
+/** Pushes per room (protocol §7); beyond either limit the relay answers `pushed` 429 and sends nothing. */
+export const PUSHES_PER_MINUTE = 30;
+export const PUSHES_PER_HOUR = 300;
+export const PUSH_MINUTE_MS = 60_000;
+export const PUSH_HOUR_MS = 60 * 60_000;
+
 /** APNs: a provider token is reused for at most this long (APNs rejects one older than an hour). */
 export const APNS_TOKEN_REUSE_MS = 50 * 60_000;
 /** How long APNs keeps trying to deliver a notification to a device that is offline. */
