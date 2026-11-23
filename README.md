@@ -189,11 +189,21 @@ Behaviour the protocol leaves to the relay:
 - `4404` is never sent: unknown lookups are refused with HTTP `404` before the upgrade, and a device may wait for a
   host that has not connected yet (its room exists as soon as anyone connects).
 
-## Deploying (later)
+## Deploying
 
-Deploying needs the product owner's Cloudflare login (`npx wrangler login`), then `npm run deploy`
-(`wrangler deploy`), the custom domain `relay.useatelier.dev` attached to the Worker, and the APNs secrets of *Push
-notifications*. It runs on the Workers Free plan. Nothing has been deployed from this repository yet.
+The relay is live at `https://relay.useatelier.dev`, on the Workers Free plan of the Cloudflare account that holds the
+`useatelier.dev` zone (`account_id` in `wrangler.jsonc`). It has no other address: `workers_dev` and `preview_urls` are
+off. Every write to that account (a deploy, a secret, a domain, a setting) needs the product owner's explicit OK, and
+nothing that costs money is ever turned on.
+
+1. `npx wrangler login` (the product owner's account; `npx wrangler whoami` shows what it sees).
+2. `npm run typecheck && npm test`, then `npx wrangler deploy --dry-run`: the bindings it lists are the three Durable
+   Objects and `APNS_TOPIC`, nothing else.
+3. `npm run deploy` (`wrangler deploy`): it uploads the Worker and keeps the custom domain `relay.useatelier.dev`
+   attached (DNS record and certificate made by Cloudflare).
+4. `curl https://relay.useatelier.dev/v1/health` answers `ok`, then `npm run smoke -- https://relay.useatelier.dev`.
+
+The APNs secrets of *Push notifications* are not set yet: until they are, a `push` is answered `503 NotConfigured`.
 
 ## Maintaining
 
