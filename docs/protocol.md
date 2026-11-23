@@ -209,7 +209,7 @@ Session = {
   "unread"?: true,                      // finished or stopped, not looked at in Atelier yet
   "detail"?: string,                    // the second line Atelier shows for it, ≤ 120 chars (below)
   "permission"?: string,                // while waiting for a permission: what for, e.g. "Bash npm test", ≤ 60 chars
-  "wait"?: string,                      // while waiting: an opaque key of this very wait (see `answer`)
+  "wait"?: string,                      // while waiting for a permission the row may answer: a key of this very wait
   "lastMessageAt"?: number,             // ms: the last prompt or reply
   "model"?: string,                     // e.g. "Opus 5.5"
   "contextPct"?: number,                // 0…100: how much of the context window is used
@@ -251,7 +251,9 @@ Account = { "id": string, "name": string, "color": 1…8 | null, "default": bool
   (null when project colors are off).
 - `sessions`: the terminals Atelier shows in those projects (popped-out ones included). `state` is the state Atelier
   shows the user (background work counts as running; a limit-paused session is idle). `waitingFor`, `permission` and
-  `wait` are present only while waiting. `section` is the group Atelier's sidebar puts it in when grouping by state:
+  `wait` are present only while waiting; `wait` only for a permission that can be answered from the row (not a plan
+  approval), and it stays the same for the whole wait (later events of the same wait, such as a subagent's, don't
+  change it). `section` is the group Atelier's sidebar puts it in when grouping by state:
   `needs` (waiting for a permission or a question, or stopped with an error other than a usage limit), `review` (done
   and unread), `working` (running, or paused at a usage limit), `idle` (the rest).
 - `detail` is the same line as Atelier's sidebar row, in English: "Compacting…", "Needs permission: Bash npm test",
@@ -272,7 +274,7 @@ Account = { "id": string, "name": string, "color": 1…8 | null, "default": bool
 | `{"t":"input","id":…,"data":"…"}` | type into an attached terminal (≤ 64 KiB per message) |
 | `{"t":"resize","id":…,"cols":C,"rows":R}` | the device's view changed size |
 | `{"t":"create","rid":N,"project":…,"kind":"claude"\|"terminal","place"?:…,"account"?:…}` | start a session in a listed project, exactly as Atelier's own New Session / New Terminal would there (same command, account, flags and profile); answered with `created`. `place`: a workspace or activity of that project's layout, which the new row joins; `account`: an Account id (Claude sessions only) |
-| `{"t":"answer","rid":N,"id":…,"wait":"…","choice":"allow"\|"deny"}` | answer a permission request without attaching. The host acts only if the session is still waiting for a permission with that same `wait`, exactly as choosing the prompt's first option (allow once) or pressing Esc (deny) in Atelier; otherwise `error` `busy` "The request changed" |
+| `{"t":"answer","rid":N,"id":…,"wait":"…","choice":"allow"\|"deny"}` | answer a permission request without attaching. The host acts only if the session is still waiting for a permission with that same `wait` (otherwise `error` `busy` "The request changed"). Allow chooses the option the prompt on screen labels as allowing once ("Yes"), never a "don't ask again" one; when the screen shows no such option, `error` `invalid` "Open the session to answer". Deny is Esc |
 | `{"t":"rename","rid":N,"id":…,"name":"…"}` | rename a session or terminal as Atelier's Rename does (≤ 60 chars; `""` gives back the automatic name) |
 | `{"t":"close","rid":N,"id":…}` | close a session or terminal as closing its tab in Atelier does (the device asks its user first) |
 | `{"t":"resume","rid":N,"id":…}` | resume a listed resumable; answered with `created` and the new terminal's id |
