@@ -2,6 +2,12 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "atelier-relay",
   "main": "src/index.ts",
+  // The Cloudflare account that holds useatelier.dev: a deploy can never land on another account.
+  "account_id": "CLOUDFLARE_ACCOUNT_ID",
+  // Reachable only at its own address: no *.workers.dev address and no per-version preview addresses.
+  "routes": [{ "pattern": "relay.useatelier.dev", "custom_domain": true }],
+  "workers_dev": false,
+  "preview_urls": false,
   // Kept at or below the date the test runtime (the pool's bundled workerd) supports.
   "compatibility_date": "2026-08-01",
   "durable_objects": {
