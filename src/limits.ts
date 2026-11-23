@@ -22,6 +22,14 @@ export const CHANNEL_HEADER_BYTES = 4;
 export const DEVICE_MAX_TEXT_BYTES = 1024;
 export const HOST_MAX_TEXT_BYTES = 4096;
 
+/** The fields of a host's `push` (protocol §7), in characters. */
+export const PUSH_ID_CHARS = 22; // 16 random bytes in base64url
+export const PUSH_TOKEN_MIN_HEX = 64; // the APNs device token, in hex digits
+export const PUSH_TOKEN_MAX_HEX = 200;
+export const PUSH_KEY_ID_CHARS = 11; // 8 bytes of SHA-256 in base64url
+export const PUSH_PAYLOAD_MAX_CHARS = 2048; // the sealed notice, base64url
+export const PUSH_COLLAPSE_MAX_CHARS = 64; // APNs' limit for apns-collapse-id
+
 /** Traffic a connection may send to the relay per window (4429 beyond). */
 export const TRAFFIC_WINDOW_MS = 10_000;
 export const DEVICE_MAX_FRAMES = 400;

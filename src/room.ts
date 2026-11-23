@@ -6,7 +6,7 @@ import { DurableObject } from "cloudflare:workers";
 import { secretOpensRoom } from "./auth";
 import { clock } from "./clock";
 import { CLOSE } from "./codes";
-import { parseDeviceFrame, parseHostFrame, textTooLarge, type HostFrame } from "./frames";
+import { parseDeviceFrame, parseHostFrame, textTooLarge, type HostFrame, type PushFrame } from "./frames";
 import {
   AUTH_TIMEOUT_MS,
   CHANNEL_HEADER_BYTES,
@@ -242,7 +242,16 @@ export class Room extends DurableObject<Cloudflare.Env> {
         return this.offer(host.state.roomId, frame.lookup, frame.ttl);
       case "withdraw":
         return this.withdraw(host.state.roomId, frame.lookup);
+      case "push":
+        return this.push(host, frame);
     }
+  }
+
+  // Push notifications (protocol §7)
+
+  private push(host: Live<HostState>, frame: PushFrame): void {
+    // No APNs client yet: the relay is not configured to send anything.
+    send(host.ws, pushedFrame(frame.id, 503, "NotConfigured"));
   }
 
   // Offers
@@ -467,6 +476,11 @@ export class Room extends DurableObject<Cloudflare.Env> {
     const [maxFrames, maxBytes] = state.role === "host" ? [HOST_MAX_FRAMES, HOST_MAX_BYTES] : [DEVICE_MAX_FRAMES, DEVICE_MAX_BYTES];
     return budget.frames > maxFrames || budget.bytes > maxBytes;
   }
+}
+
+/** The answer to the host's push `id`: APNs' HTTP status, or the relay's own, and the reason when there is one. */
+function pushedFrame(id: string, status: number, reason?: string): string {
+  return JSON.stringify(reason !== undefined ? { t: "pushed", id, status, reason } : { t: "pushed", id, status });
 }
 
 /** `{"t":"open",…}` for the host: a pair channel also names the lookup it came through. */
