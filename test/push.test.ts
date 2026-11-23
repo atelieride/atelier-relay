@@ -1,11 +1,86 @@
 import { runInDurableObject } from "cloudflare:test";
-import { afterEach, describe, expect, it } from "vitest";
-import { b64url, closeAll, connect, newIdentity, openHost, randomBytes, restoreClock, roomStub, type Peer } from "./support";
+import { env } from "cloudflare:workers";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { transport } from "../src/apns";
+import { clock } from "../src/clock";
+import { fromB64url } from "../src/ids";
+import {
+  b64url,
+  channelOf,
+  closeAll,
+  connect,
+  framed,
+  freezeClock,
+  newIdentity,
+  openHost,
+  randomBytes,
+  restoreClock,
+  roomStub,
+  shiftClock,
+  type Peer,
+} from "./support";
+
+/** The Worker's bindings, which the Room reads its APNs credentials from. */
+const bindings = env as unknown as Record<string, string>;
+const NO_CREDENTIALS = { APNS_KEY_P8: "", APNS_KEY_ID: "", APNS_TEAM_ID: "" };
 
 afterEach(() => {
   closeAll();
   restoreClock();
+  Object.assign(bindings, NO_CREDENTIALS);
 });
+
+const KEY_ID = "KEY1234567";
+const TEAM_ID = "TEAM987654";
+
+interface Sent {
+  url: string;
+  method: string;
+  headers: Record<string, string>;
+  body: string;
+}
+
+interface FakeApns {
+  /** The public half of the key the relay signs with. */
+  publicKey: CryptoKey;
+  /** Every request the relay sent, in order. */
+  sent: Sent[];
+}
+
+/** Gives the relay an APNs key made for this test, and puts a fake APNs behind it that answers with `answer`. */
+async function fakeApns(answer: (sent: Sent) => Response | Promise<Response> = () => new Response(null, { status: 200 })): Promise<FakeApns> {
+  const { privateKey, publicKey } = (await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"])) as CryptoKeyPair;
+  const pkcs8 = new Uint8Array((await crypto.subtle.exportKey("pkcs8", privateKey)) as ArrayBuffer);
+  const lines = btoa(String.fromCharCode(...pkcs8)).match(/.{1,64}/g) ?? [];
+  // As Apple hands it out: a .p8 file, PEM with 64-symbol lines.
+  const pem = ["-----BEGIN PRIVATE KEY-----", ...lines, "-----END PRIVATE KEY-----", ""].join("\n");
+  Object.assign(bindings, { APNS_KEY_P8: pem, APNS_KEY_ID: KEY_ID, APNS_TEAM_ID: TEAM_ID });
+
+  const sent: Sent[] = [];
+  vi.spyOn(transport, "fetch").mockImplementation(async (url, init) => {
+    // As fetch would send it, headers it adds by itself included.
+    const request = new Request(url, init);
+    const seen: Sent = { url: request.url, method: request.method, headers: Object.fromEntries(request.headers), body: await request.text() };
+    sent.push(seen);
+    return answer(seen);
+  });
+  return { publicKey, sent };
+}
+
+const json = (value: unknown, status: number) => new Response(JSON.stringify(value), { status });
+
+/** The provider token's header and claims, once its ES256 signature checks out against `publicKey`. */
+async function verifiedToken(authorization: string | undefined, publicKey: CryptoKey): Promise<{ header: unknown; claims: unknown }> {
+  const token = /^bearer (.+)$/.exec(authorization ?? "")?.[1] ?? "";
+  const [header = "", claims = "", signature = ""] = token.split(".");
+  const signed = new TextEncoder().encode(`${header}.${claims}`);
+  const valid = await crypto.subtle.verify({ name: "ECDSA", hash: "SHA-256" }, publicKey, fromB64url(signature), signed);
+  expect(valid, "the token's signature").toBe(true);
+  const decode = (part: string) => JSON.parse(new TextDecoder().decode(fromB64url(part))) as unknown;
+  return { header: decode(header), claims: decode(claims) };
+}
+
+const nowSeconds = () => Math.floor(clock.now() / 1000);
 
 /** A well-formed push frame (protocol §7), with `fields` replacing or adding to it. */
 function pushFrame(fields: Record<string, unknown> = {}): Record<string, unknown> {
@@ -130,5 +205,189 @@ describe("push frames", () => {
     expect((await device.closed()).code).toBe(4400);
     await host.json();
     await host.quiet();
+  });
+});
+
+describe("APNs requests", () => {
+  it("sends APNs the request of protocol §7 and answers with its status", async () => {
+    freezeClock();
+    const apns = await fakeApns();
+    const host = await openHost(await newIdentity());
+    const frame = pushFrame({ c: "session-7" });
+    host.sendJson(frame);
+    expect(await host.json()).toEqual({ t: "pushed", id: frame.id, status: 200 });
+
+    expect(apns.sent).toHaveLength(1);
+    const [sent] = apns.sent;
+    expect(sent?.url).toBe(`https://api.sandbox.push.apple.com/3/device/${frame.to}`);
+    expect(sent?.method).toBe("POST");
+    expect(sent?.headers).toEqual({
+      authorization: expect.stringMatching(/^bearer [\w-]+\.[\w-]+\.[\w-]+$/),
+      "apns-topic": "app.atelier.ios",
+      "apns-push-type": "alert",
+      "apns-priority": "10",
+      "apns-expiration": String(nowSeconds() + 3600),
+      "apns-collapse-id": "session-7",
+    });
+    expect(sent?.body).toBe(
+      `{"aps":{"alert":{"title":"Atelier","body":"A session needs you"},"sound":"default","mutable-content":1},"k":"${frame.k}","p":"${frame.p}"}`,
+    );
+  });
+
+  it("sends production pushes to api.push.apple.com, without apns-collapse-id when there is no c", async () => {
+    const apns = await fakeApns();
+    const host = await openHost(await newIdentity());
+    const frame = pushFrame({ env: "production" });
+    host.sendJson(frame);
+    expect(await host.json()).toEqual({ t: "pushed", id: frame.id, status: 200 });
+    expect(apns.sent[0]?.url).toBe(`https://api.push.apple.com/3/device/${frame.to}`);
+    expect(Object.keys(apns.sent[0]?.headers ?? {}).sort()).toEqual([
+      "apns-expiration",
+      "apns-priority",
+      "apns-push-type",
+      "apns-topic",
+      "authorization",
+    ]);
+  });
+
+  it("signs the provider token with ES256 from the relay's key, key id and team id", async () => {
+    freezeClock();
+    const apns = await fakeApns();
+    const host = await openHost(await newIdentity());
+    await push(host);
+    expect(await verifiedToken(apns.sent[0]?.headers.authorization, apns.publicKey)).toEqual({
+      header: { alg: "ES256", kid: KEY_ID },
+      claims: { iss: TEAM_ID, iat: nowSeconds() },
+    });
+  });
+
+  it("reuses the provider token for 50 minutes, in every room, then signs a new one", async () => {
+    freezeClock();
+    const apns = await fakeApns();
+    const host = await openHost(await newIdentity());
+    const other = await openHost(await newIdentity());
+    await push(host);
+    const issuedAt = nowSeconds();
+    await push(other);
+    shiftClock(50 * 60_000 - 1);
+    await push(host);
+    shiftClock(50 * 60_000);
+    await push(other);
+
+    const [first, ...rest] = apns.sent.map((s) => s.headers.authorization);
+    expect(rest.slice(0, 2)).toEqual([first, first]);
+    expect(rest[2]).not.toBe(first);
+    expect((await verifiedToken(rest[2], apns.publicKey)).claims).toEqual({ iss: TEAM_ID, iat: issuedAt + 50 * 60 });
+  });
+
+  it("signs a new provider token once APNs says the last one expired", async () => {
+    freezeClock();
+    let expired = true;
+    const apns = await fakeApns(() => (expired ? json({ reason: "ExpiredProviderToken" }, 403) : new Response(null, { status: 200 })));
+    const host = await openHost(await newIdentity());
+    expect(await push(host)).toMatchObject({ status: 403, reason: "ExpiredProviderToken" });
+    expired = false;
+    shiftClock(60_000);
+    expect(await push(host)).toMatchObject({ status: 200 });
+    const [first, second] = apns.sent.map((s) => s.headers.authorization);
+    expect(second).not.toBe(first);
+    expect((await verifiedToken(second, apns.publicKey)).claims).toMatchObject({ iat: nowSeconds() });
+  });
+
+  it("passes APNs errors through: the status, and the reason when it is one", async () => {
+    // Made when APNs answers: a body made in the test's own request could not be read by the room.
+    const answers: Array<[() => Response, Record<string, unknown>]> = [
+      [() => json({ reason: "Unregistered", timestamp: 1795400000000 }, 410), { status: 410, reason: "Unregistered" }],
+      [() => json({ reason: "BadDeviceToken" }, 400), { status: 400, reason: "BadDeviceToken" }],
+      [() => json({ reason: "TooManyRequests" }, 429), { status: 429, reason: "TooManyRequests" }],
+      [() => new Response("<html>Service Unavailable</html>", { status: 503 }), { status: 503 }],
+      [() => json({ reason: "Not a reason" }, 400), { status: 400 }],
+      [() => json({ reason: "A".repeat(65) }, 400), { status: 400 }],
+      [() => json({ reason: 42 }, 500), { status: 500 }],
+      [() => json(["reason"], 500), { status: 500 }],
+    ];
+    let next = 0;
+    await fakeApns(() => answers[next++]![0]());
+    const host = await openHost(await newIdentity());
+    for (const [, expected] of answers) {
+      const frame = pushFrame();
+      host.sendJson(frame);
+      expect(await host.json()).toEqual({ t: "pushed", id: frame.id, ...expected });
+    }
+  });
+
+  it("answers 502 when APNs cannot be reached, and the room goes on", async () => {
+    const failures = [new TypeError("Network connection lost."), new DOMException("The operation timed out.", "TimeoutError")];
+    let next = 0;
+    await fakeApns(() => Promise.reject(failures[next++]));
+    const id = await newIdentity();
+    const host = await openHost(id);
+    expect(await push(host)).toMatchObject({ status: 502, reason: "Unreachable" });
+    expect(await push(host)).toMatchObject({ status: 502, reason: "Timeout" });
+
+    const device = await connect(`/v1/device/${id.roomId}`);
+    expect(await device.text()).toBe('{"t":"status","host":"online"}');
+    const { ch } = (await host.json()) as { ch: number };
+    device.send(new Uint8Array([9]));
+    const frame = await host.binary();
+    expect([channelOf(frame), ...frame.slice(4)]).toEqual([ch, 9]);
+    host.send(framed(ch, new Uint8Array([8])));
+    expect([...(await device.binary())]).toEqual([8]);
+  });
+
+  it("answers 503 NotConfigured while a credential is missing or the key cannot be used, sending nothing", async () => {
+    const apns = await fakeApns();
+    const host = await openHost(await newIdentity());
+    bindings.APNS_TEAM_ID = "";
+    expect(await push(host)).toEqual(expect.objectContaining({ status: 503, reason: "NotConfigured" }));
+    bindings.APNS_TEAM_ID = TEAM_ID;
+    for (const broken of ["not a key", "-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----\n"]) {
+      bindings.APNS_KEY_P8 = broken;
+      expect(await push(host)).toEqual(expect.objectContaining({ status: 503, reason: "NotConfigured" }));
+    }
+    expect(apns.sent).toEqual([]);
+  });
+
+  it("reads a key whose PEM lines came through as literal \\n, as a one-line secret may hold them", async () => {
+    const apns = await fakeApns();
+    bindings.APNS_KEY_P8 = bindings.APNS_KEY_P8!.trim().replaceAll("\n", "\\n");
+    const host = await openHost(await newIdentity());
+    expect(await push(host)).toMatchObject({ status: 200 });
+    await verifiedToken(apns.sent[0]?.headers.authorization, apns.publicKey);
+  });
+
+  it("keeps routing device traffic while APNs takes its time", async () => {
+    let answer: (status: number) => void = () => undefined;
+    const apns = await fakeApns(() => new Promise<Response>((resolve) => (answer = (status) => resolve(new Response(null, { status })))));
+    const id = await newIdentity();
+    const host = await openHost(id);
+    const device = await connect(`/v1/device/${id.roomId}`);
+    await device.text();
+    const { ch } = (await host.json()) as { ch: number };
+
+    const frame = pushFrame();
+    host.sendJson(frame);
+    device.send(new Uint8Array([1]));
+    expect(channelOf(await host.binary())).toBe(ch);
+    host.send(framed(ch, new Uint8Array([2])));
+    expect([...(await device.binary())]).toEqual([2]);
+
+    await vi.waitFor(() => expect(apns.sent).toHaveLength(1));
+    await host.quiet();
+    // From inside the room, where APNs' answer arrives: a socket only takes I/O from its own context.
+    await runInDurableObject(roomStub(id.roomId), () => answer(200));
+    expect(await host.json()).toEqual({ t: "pushed", id: frame.id, status: 200 });
+  });
+
+  it("logs nothing about a push", async () => {
+    const logged = (["log", "info", "warn", "error", "debug"] as const).map((level) => vi.spyOn(console, level));
+    const outcomes = [() => new Response(null, { status: 200 }), () => json({ reason: "BadDeviceToken" }, 400)];
+    let next = 0;
+    await fakeApns(() => outcomes[next++]?.() ?? Promise.reject(new TypeError("Network connection lost.")));
+    const host = await openHost(await newIdentity());
+    for (let i = 0; i < 3; i++) await push(host, { c: "c" });
+    bindings.APNS_KEY_P8 = "not a key";
+    await push(host);
+    for (const spy of logged) expect(spy).not.toHaveBeenCalled();
   });
 });

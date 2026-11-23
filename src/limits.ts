@@ -30,6 +30,13 @@ export const PUSH_KEY_ID_CHARS = 11; // 8 bytes of SHA-256 in base64url
 export const PUSH_PAYLOAD_MAX_CHARS = 2048; // the sealed notice, base64url
 export const PUSH_COLLAPSE_MAX_CHARS = 64; // APNs' limit for apns-collapse-id
 
+/** APNs: a provider token is reused for at most this long (APNs rejects one older than an hour). */
+export const APNS_TOKEN_REUSE_MS = 50 * 60_000;
+/** How long APNs keeps trying to deliver a notification to a device that is offline. */
+export const APNS_EXPIRATION_S = 3600;
+/** How long the relay waits for APNs to answer before answering the host 502. */
+export const APNS_TIMEOUT_MS = 10_000;
+
 /** Traffic a connection may send to the relay per window (4429 beyond). */
 export const TRAFFIC_WINDOW_MS = 10_000;
 export const DEVICE_MAX_FRAMES = 400;

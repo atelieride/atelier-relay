@@ -3,6 +3,7 @@
 // socket needs after the object wakes up again lives in its attachment, and keep-alives are
 // answered by the runtime without running this code.
 import { DurableObject } from "cloudflare:workers";
+import { apnsCredentials, sendPush } from "./apns";
 import { secretOpensRoom } from "./auth";
 import { clock } from "./clock";
 import { CLOSE } from "./codes";
@@ -250,8 +251,15 @@ export class Room extends DurableObject<Cloudflare.Env> {
   // Push notifications (protocol §7)
 
   private push(host: Live<HostState>, frame: PushFrame): void {
-    // No APNs client yet: the relay is not configured to send anything.
-    send(host.ws, pushedFrame(frame.id, 503, "NotConfigured"));
+    const credentials = apnsCredentials(this.env);
+    if (!credentials) return send(host.ws, pushedFrame(frame.id, 503, "NotConfigured"));
+    // APNs answers in its own time, outside the room's queue: frames keep flowing meanwhile.
+    this.ctx.waitUntil(
+      sendPush(credentials, frame).then(
+        ({ status, reason }) => send(host.ws, pushedFrame(frame.id, status, reason)),
+        () => send(host.ws, pushedFrame(frame.id, 502, "Unreachable")),
+      ),
+    );
   }
 
   // Offers
