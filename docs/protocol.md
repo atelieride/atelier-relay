@@ -251,7 +251,8 @@ Account = { "id": string, "name": string, "color": 1…8 | null, "default": bool
 
 - `projects`: every project with an open window, every project with a live terminal, then Atelier's recent projects,
   without duplicates, in that order. `open` says whether its window is open. `color` is the project's window color
-  (null when project colors are off).
+  (null when project colors are off). The device lists the projects whose window is open, as Atelier shows them on the
+  computer, and offers the others to open (`openWindow`), saying when sessions still run in one.
 - `sessions`: the terminals Atelier shows in those projects (popped-out ones included). `state` is the state Atelier
   shows the user (background work counts as running; a limit-paused session is idle). `waitingFor`, `permission` and
   `wait` are present only while waiting; `wait` only for a permission that can be answered from the row (not a plan
@@ -276,24 +277,30 @@ Account = { "id": string, "name": string, "color": 1…8 | null, "default": bool
 | `{"t":"detach","id":…}` | stop watching |
 | `{"t":"input","id":…,"data":"…"}` | type into an attached terminal (≤ 64 KiB per message) |
 | `{"t":"resize","id":…,"cols":C,"rows":R}` | the device's view changed size |
-| `{"t":"create","rid":N,"project":…,"kind":"claude"\|"terminal","place"?:…,"account"?:…}` | start a session in a listed project, exactly as Atelier's own New Session / New Terminal would there (same command, account, flags and profile); answered with `created`. `place`: a workspace or activity of that project's layout, which the new row joins; `account`: an Account id (Claude sessions only) |
+| `{"t":"create","rid":N,"project":…,"kind":"claude"\|"terminal","place"?:…,"account"?:…}` | start a session in a listed project, exactly as Atelier's own New Session / New Terminal would there (same command, account, flags and profile); answered with `created`. `place`: a workspace or activity of that project's layout, which the new row joins; `account`: an Account id (Claude sessions only). When the project's window is closed, it opens, as for `openWindow`. |
 | `{"t":"answer","rid":N,"id":…,"wait":"…","choice":"allow"\|"deny"}` | answer a permission request without attaching. The host acts only if the session is still waiting for a permission with that same `wait` (otherwise `error` `busy` "The request changed"). Allow chooses the option the prompt on screen labels as allowing once ("Yes"), never a "don't ask again" one; when the screen shows no such option, `error` `invalid` "Open the session to answer". Deny is Esc |
 | `{"t":"rename","rid":N,"id":…,"name":"…"}` | rename a session or terminal as Atelier's Rename does (≤ 60 chars; `""` gives back the automatic name) |
 | `{"t":"close","rid":N,"id":…}` | close a session or terminal as closing its tab in Atelier does (the device asks its user first) |
-| `{"t":"resume","rid":N,"id":…}` | resume a listed resumable; answered with `created` and the new terminal's id |
+| `{"t":"resume","rid":N,"id":…}` | resume a listed resumable; answered with `created` and the new terminal's id. When the project's window is closed, it opens, as for `openWindow` |
 | `{"t":"dismiss","rid":N,"id":…}` | dismiss a listed resumable |
 | `{"t":"push","rid":N,"token":"…"\|null,"env":"sandbox"\|"production","key":"…"}` | register this device for push notifications (§7), replacing an earlier registration; `token: null` unregisters (`env` and `key` then left out) |
 | `{"t":"workspace","rid":N,"project":…,"name"?:…}` | create a workspace in that project, as Atelier's New Workspace does (it turns workspaces on there when they were off); answered with `created` and the new place's id |
 | `{"t":"activity","rid":N,"project":…,"workspace":…,"name"?:…}` | create an activity in that workspace, as Atelier's New Activity does (it turns activities on when they were off); answered with `created` and the new place's id |
 | `{"t":"renamePlace","rid":N,"project":…,"place":…,"name":…}` | rename a workspace or an activity (1…60 chars) |
 | `{"t":"move","rid":N,"id":…,"place":…}` | move a session, terminal or resumable into a workspace or activity of its own project, as dragging its row there in Atelier does |
+| `{"t":"closePlace","rid":N,"project":…,"place":…,"sessions"?:"move"\|"stop"}` | close a workspace or an activity as its Close… does in Atelier (the device asks its user first): what is in it moves (`move`, the default) to the workspace above (below, for the first) or, for an activity, to its workspace; `stop` stops it instead, its Claude sessions waiting under Resume. A project's last workspace stays (`error` `invalid`) |
+| `{"t":"openWindow","rid":N,"project":…}` | open a listed project's window as opening a recent project in Atelier does (one already open comes to the front); `ok` once it is open |
+| `{"t":"closeWindow","rid":N,"project":…,"sessions"?:"keep"\|"stop"}` | close a project's window as closing it in Atelier does (the device asks its user first); `ok` once it is gone, or when it was already closed. `sessions` answers Atelier's question about what is still busy in it: `keep` leaves its sessions and terminals running with the window closed, `stop` stops them (Claude sessions wait under Resume). Without it Atelier does what its setting says, and where that is to ask, it keeps them running when anything is busy. Refused (`error` `invalid`) while the window or one of its pop-outs has unsaved files |
 
 `cols` and `rows` are integers 2…1000. Input to a terminal the device has not attached is refused (`error`, `invalid`).
 
-Workspaces and activities live in the project's window: for `workspace`, `activity`, `renamePlace` and `move` the
-host opens that project's window when it is closed, applies the change there exactly as its own menus and drags would,
-and the device sees the result in the next `layout`. Omitted names get Atelier's defaults ("Workspace N", "New
-activity").
+Workspaces and activities live in the project's window: for `workspace`, `activity`, `renamePlace`, `move` and
+`closePlace` the host opens that project's window when it is closed, applies the change there exactly as its own menus
+and drags would, and the device sees the result in the next `layout`. Omitted names get Atelier's defaults ("Workspace
+N", "New activity").
+
+A host older than a message answers it `error` `invalid` "This message is not one Atelier understands.": the device
+then says that Atelier on that computer needs an update for it.
 
 ### 6.3 Terminal size
 
@@ -309,9 +316,8 @@ down to fit, with an action to take the size back.
 ### 6.4 Limits (host side)
 
 - At most 200 messages per second and 1 MiB of `input` per second per channel; creating at most 10 sessions per
-  minute per channel; `answer`, `rename`, `close`, `resume`, `dismiss`, `workspace`, `activity`, `renamePlace` and `move` together at
-  most 30 per minute; `push` at
-  most 5 per minute. Beyond: `error` with `busy`; sustained abuse closes the channel.
+  minute per channel; `answer`, `rename`, `close`, `resume`, `dismiss`, `workspace`, `activity`, `renamePlace`, `move`,
+  `closePlace`, `openWindow` and `closeWindow` together at most 30 per minute; `push` at most 5 per minute. Beyond: `error` with `busy`; sustained abuse closes the channel.
 - When more than 8 MiB of output is queued for a channel (a slow link), the host closes the channel; the device
   reconnects and attaches again.
 - The device can't name paths, commands, accounts' directories or profiles: only listed projects, places, accounts,
@@ -319,7 +325,8 @@ down to fit, with an action to take the size back.
 
 ### 6.5 Grouping on the device
 
-The device arranges a project's rows as Atelier's sidebar does, from `layout`, `sessions` and `resumables`:
+The device arranges a project's rows as Atelier's sidebar does, from `layout`, `sessions` and `resumables`, under a
+head per project with an open window (one the device may fold, as its own):
 
 - **Groups.** With `workspaces`: one group per workspace (a place without `parent`), in `places` order; inside it its
   activities (places whose `parent` is that workspace) when `activities` is true, each a group of its own, then the
