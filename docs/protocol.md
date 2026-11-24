@@ -150,8 +150,11 @@ AES-GCM rather than ChaCha20-Poly1305 because Electron's crypto, BoringSSL, has 
   lookup or the roomId of the URL the device opened (ASCII). Both sides build it from what they know independently:
   the host from the channel kind the relay announced and its own offers/roomId.
 - **Message 1** (device → host, `e`): payload empty.
-- **Message 2** (host → device, `e, ee, s, es`): payload = host hello, JSON
-  `{"v":1,"name":"<computer name>","app":"<Atelier version>","platform":"darwin"|"win32"}`.
+- **Message 2** (host → device, `e, ee, s, es`): payload = host hello, JSON `{"v":1,"name":""}`. It goes before
+  the host knows the device (anyone holding a roomId or a pairing lookup can start a handshake), so it says nothing of
+  the computer: who it is comes in `welcome` (§6.1), once the device is let in. `name` stays, empty, for the first
+  devices, which refuse a message 2 without it. A device ignores the payload's fields and takes an empty payload as
+  the same. Earlier hosts sent `name`, `app` and `platform` here; a device may show that name until `welcome`.
 - **Message 3** (device → host, `s, se` [+ `psk`]): payload = device hello, JSON
   `{"v":1,"name":"<device name>","model":"<hardware model, e.g. iPhone17,1>","app":"<app version>"}`.
 - **Pinning**: a device that already knows the host (QR `k`, or a previous pairing) aborts when the host's static
@@ -182,7 +185,7 @@ Identifiers:
 
 | Message | When |
 |---|---|
-| `{"t":"welcome","host":{"name":…,"platform":…},"room":"<roomId>"}` | first message on every accepted channel; `room` only on `pair` channels |
+| `{"t":"welcome","host":{"name":…,"platform":…,"app":…},"room":"<roomId>"}` | first message on every accepted channel, and where the device learns who the computer is (`app`: its Atelier version, absent from earlier hosts); `room` only on `pair` channels |
 | `{"t":"denied","reason":"declined"\|"expired"\|"unknown-device"\|"disabled"}` | pairing refused; the channel closes right after |
 | `{"t":"state","projects":[Project],"sessions":[Session],"resumables":[Resumable]}` | right after `welcome`, then whenever anything in it changes (coalesced, at most every 200 ms) |
 | `{"t":"layout","project":…,"layout":Layout\|null}` | after the first `state`, once per listed project, then whenever a project's layout changes (§6.5) |
