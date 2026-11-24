@@ -218,6 +218,12 @@ Session = {
   "contextPct"?: number,                // 0…100: how much of the context window is used
   "mode"?: "plan" | "bypass",
   "agents"?: number,                    // subagents running
+  "work"?: { "agents"?: number, "shells"?: number, "monitors"?: number, "tasks"?: number, "idle"?: true },
+                                        // background work as the row's chip counts it; idle: only capped items remain
+  "scheduled"?: number,                 // wake-ups set (cron jobs, loops)
+  "wakeAt"?: number,                    // ms: the soonest wake-up that has a time; absent when none has one
+  "profile"?: string,                   // the terminal profile's label when not the default, ≤ 40 chars
+  "worktree"?: true,                    // `folder` names a linked git worktree
   "account"?: string,                   // an Account id (from `usage`), only when not the default account
   "folder"?: string,                    // the folder or worktree name when it isn't the project's root: a name, never a path
   "command"?: string,                   // plain terminals: the foreground program's name, e.g. "npm", never its arguments
