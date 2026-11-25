@@ -187,7 +187,7 @@ Identifiers:
 |---|---|
 | `{"t":"welcome","host":{"name":…,"platform":…,"app":…},"room":"<roomId>"}` | first message on every accepted channel, and where the device learns who the computer is (`app`: its Atelier version, absent from earlier hosts); `room` only on `pair` channels |
 | `{"t":"denied","reason":"declined"\|"expired"\|"unknown-device"\|"disabled"}` | pairing refused; the channel closes right after |
-| `{"t":"state","projects":[Project],"sessions":[Session],"resumables":[Resumable]}` | right after `welcome`, then whenever anything in it changes (coalesced, at most every 200 ms) |
+| `{"t":"state","projects":[Project],"sessions":[Session],"resumables":[Resumable],"features":Features}` | right after `welcome`, then whenever anything in it changes (coalesced, at most every 200 ms) |
 | `{"t":"layout","project":…,"layout":Layout\|null}` | after the first `state`, once per listed project, then whenever a project's layout changes (§6.5) |
 | `{"t":"usage","accounts":[Account]}` | after the first `state`, then whenever it changes (coalesced, at most every second) |
 | `{"t":"snapshot","id":…,"cols":C,"rows":R,"data":"…"}` | answer to `attach`: the terminal's screen as escape sequences |
@@ -235,6 +235,11 @@ Session = {
 
 Resumable = { "id": string, "project": string, "title": string, "color": "#RRGGBB", "endedAt": number,
               "lastMessageAt"?: number, "account"?: string }
+
+Features = {                                          // Atelier's switches for what a device may use; absent from
+  "workspacesEverywhere": boolean,                    // earlier hosts (the device then goes by each `layout`)
+  "activities": boolean                               // Activities inside workspaces: one switch for every project
+}
 
 Layout = {
   "groupByState": boolean,
@@ -290,8 +295,8 @@ Account = { "id": string, "name": string, "color": 1…8 | null, "default": bool
 | `{"t":"resume","rid":N,"id":…}` | resume a listed resumable; answered with `created` and the new terminal's id. When the project's window is closed, it opens, as for `openWindow` |
 | `{"t":"dismiss","rid":N,"id":…}` | dismiss a listed resumable |
 | `{"t":"push","rid":N,"token":"…"\|null,"env":"sandbox"\|"production","key":"…"}` | register this device for push notifications (§7), replacing an earlier registration; `token: null` unregisters (`env` and `key` then left out) |
-| `{"t":"workspace","rid":N,"project":…,"name"?:…}` | create a workspace in that project, as Atelier's New Workspace does (it turns workspaces on there when they were off); answered with `created` and the new place's id |
-| `{"t":"activity","rid":N,"project":…,"workspace":…,"name"?:…}` | create an activity in that workspace, as Atelier's New Activity does (it turns activities on when they were off); answered with `created` and the new place's id |
+| `{"t":"workspace","rid":N,"project":…,"name"?:…}` | create a workspace in that project, as Atelier's New Workspace does, only where workspaces are on (the project's `layout` has `workspaces`, or `features.workspacesEverywhere`); answered with `created` and the new place's id |
+| `{"t":"activity","rid":N,"project":…,"workspace":…,"name"?:…}` | create an activity in that workspace, as Atelier's New Activity does, only while `features.activities` is true; answered with `created` and the new place's id |
 | `{"t":"renamePlace","rid":N,"project":…,"place":…,"name":…}` | rename a workspace or an activity (1…60 chars) |
 | `{"t":"move","rid":N,"id":…,"place":…}` | move a session, terminal or resumable into a workspace or activity of its own project, as dragging its row there in Atelier does |
 | `{"t":"closePlace","rid":N,"project":…,"place":…,"sessions"?:"move"\|"stop"}` | close a workspace or an activity as its Close… does in Atelier (the device asks its user first): what is in it moves (`move`, the default) to the workspace above (below, for the first) or, for an activity, to its workspace; `stop` stops it instead, its Claude sessions waiting under Resume. A project's last workspace stays (`error` `invalid`) |
@@ -304,6 +309,12 @@ Workspaces and activities live in the project's window: for `workspace`, `activi
 `closePlace` the host opens that project's window when it is closed, applies the change there exactly as its own menus
 and drags would, and the device sees the result in the next `layout`. Omitted names get Atelier's defaults ("Workspace
 N", "New activity").
+
+Features are switched on and off only on the computer: the device offers New Workspace and New Activity only where
+they are on, and the host never turns one on for a device. A `workspace` where workspaces are off, or an `activity`
+while activities are off, is refused (`error` `invalid`, saying so) and changes nothing. With `workspacesEverywhere`, a
+project whose last `layout` has no `workspaces` (its window closed since that switch went on) still takes a
+`workspace`: its window opens with workspaces on, its rows together in "Workspace 1", then the new one follows.
 
 A host older than a message answers it `error` `invalid` "This message is not one Atelier understands.": the device
 then says that Atelier on that computer needs an update for it.
@@ -335,10 +346,10 @@ The device arranges a project's rows as Atelier's sidebar does, from `layout`, `
 head per project with an open window (one the device may fold, as its own):
 
 - **Groups.** With `workspaces`: one group per workspace (a place without `parent`), in `places` order; inside it its
-  activities (places whose `parent` is that workspace) when `activities` is true, each a group of its own, then the
-  workspace's own rows. A row belongs to `members[id]` when that place exists, otherwise to `active`. Without
-  `workspaces` (or with `layout` null), the project is one group without a head. A group's `open` is where its fold
-  starts; folding on the device is the device's own.
+  activities (places whose `parent` is that workspace) when activities are on (`features.activities`, else the
+  layout's `activities`), each a group of its own, then the workspace's own rows. A row belongs to `members[id]` when
+  that place exists, otherwise to `active`. Without `workspaces` (or with `layout` null), the project is one group
+  without a head. A group's `open` is where its fold starts; folding on the device is the device's own.
 - **Sections in a group**, in this order:
   - Claude sessions (`claude` true). With `groupByState`: the sections Needs you, Ready for review, Working, Idle (by
     `section`); in each, pinned rows first, then the row that entered that section most recently (the device keeps
