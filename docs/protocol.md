@@ -190,6 +190,7 @@ Identifiers:
 | `{"t":"state","projects":[Project],"sessions":[Session],"resumables":[Resumable],"features":Features}` | right after `welcome`, then whenever anything in it changes (coalesced, at most every 200 ms) |
 | `{"t":"layout","project":…,"layout":Layout\|null}` | after the first `state`, once per listed project, then whenever a project's layout changes (§6.5) |
 | `{"t":"usage","accounts":[Account]}` | after the first `state`, then whenever it changes (coalesced, at most every second) |
+| `{"t":"look","theme":…,"terminalColors":…,"terminal":Terminal,"themes":[Theme]}` | after the first `state`, then whenever Atelier's appearance changes (absent from earlier hosts: the device keeps its own look) |
 | `{"t":"snapshot","id":…,"cols":C,"rows":R,"data":"…"}` | answer to `attach`: the terminal's screen as escape sequences |
 | `{"t":"out","id":…,"data":"…"}` | terminal output after the snapshot, in order, nothing lost or duplicated |
 | `{"t":"size","id":…,"cols":C,"rows":R}` | the terminal's size changed (another view took it, §6.3) |
@@ -254,6 +255,19 @@ Layout = {
   }
 }
 
+Look = {                                             // how Atelier looks on this computer
+  "theme": string,                                   // the id of the theme it wears, one of `themes`
+  "terminalColors": "theme" | "dark",                // "dark": a light theme's terminals take its `dark` theme's colors
+  "terminal": { "font": string,                      // the terminal font's family name, e.g. "JetBrains Mono"
+                "size": 10…24, "lineHeight": 1…1.6,  // points; a multiple of the font's own line
+                "cursor": "bar" | "block" | "underline", "blink": boolean },
+  "themes": [Theme]                                  // every theme Atelier has, in Settings' order
+}
+
+Theme = { "id": string, "name": string, "appearance": "dark" | "light",
+          "dark": string,                            // the dark theme whose terminals "Always dark" borrows (itself if dark)
+          "colors": { "<token>": "#RRGGBB" | "#RRGGBBAA" } }   // finished colors, tokens without their leading "--"
+
 Account = { "id": string, "name": string, "color": 1…8 | null, "default": boolean,
             "fiveHour"?: { "pct": number, "resetsAt": number /* ms */ },
             "sevenDay"?: { "pct": number, "resetsAt": number },
@@ -277,6 +291,14 @@ Account = { "id": string, "name": string, "color": 1…8 | null, "default": bool
 - `resumables`: the sessions Atelier offers to resume in those projects, newest first.
 - `usage`: the default Claude account and every account configured in Atelier, with their 5-hour and 7-day limits when
   known (a window whose reset has passed is left out). Accounts are names and colors, never directories.
+- `look`: Atelier's appearance, so a device can dress like the computer: the theme in use, its terminal settings and
+  every theme with its colors resolved (no CSS, no `var()`). `colors` holds at least the interface tokens `bg-0`…`bg-3`,
+  `bg-float`, `line`, `line-soft`, `line-strong`, `text`, `text-2`…`text-4`, `text-error`, `link`, `violet`,
+  `violet-soft`, `violet-light`, `pink`, `on-brand`, `waiting`, `working`, `done`, `error`, `ws-1`…`ws-8`,
+  `person-1`…`person-8`, `worktree`, `worktree-text`, `abyss`, and the terminal tokens `term-bg`, `term-fg`,
+  `term-cursor`, `term-sel`, `ansi-0`…`ansi-15`; a device ignores tokens it doesn't know and falls back on its own for
+  one it misses. A theme a device doesn't know by id still comes with all its colors. `font` is a family name of the
+  computer's: a device without that font uses its own monospaced one.
 - `layout`: how the project's sidebar is arranged, as its window last showed it; `null` while Atelier has never shown
   that project with iPhone access on. Ids in it that no longer exist are ignored.
 
