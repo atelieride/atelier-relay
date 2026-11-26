@@ -216,8 +216,8 @@ Session = {
   "detail"?: string,                    // the second line Atelier shows for it, ≤ 120 chars (below)
   "permission"?: string,                // while waiting for a permission: what for, e.g. "Bash npm test", ≤ 60 chars
   "wait"?: string,                      // while waiting for a permission the row may answer: a key of this very wait
-  "ask"?: string,                       // while waiting for a permission, a plan approval or an answer: a key of
-                                        // this very wait, every kind (`wait` stays for the waits a row can answer)
+  "ask"?: string,                       // while waiting, for anything but a usage-limit pause: a key of this
+                                        // very wait, every kind (`wait` stays for the waits a row can answer)
   "lastMessageAt"?: number,             // ms: the last prompt or reply
   "model"?: string,                     // e.g. "Opus 5.5"
   "contextPct"?: number,                // 0…100: how much of the context window is used
@@ -359,16 +359,19 @@ Option = { "n": 1…9,                    // the digit that chooses it on the co
 | `{"t":"closePlace","rid":N,"project":…,"place":…,"sessions"?:"move"\|"stop"}` | close a workspace or an activity as its Close… does in Atelier (the device asks its user first): what is in it moves (`move`, the default) to the workspace above (below, for the first) or, for an activity, to its workspace; `stop` stops it instead, its Claude sessions waiting under Resume. A project's last workspace stays (`error` `invalid`) |
 | `{"t":"openWindow","rid":N,"project":…}` | open a listed project's window as opening a recent project in Atelier does (one already open comes to the front); `ok` once it is open |
 | `{"t":"closeWindow","rid":N,"project":…,"sessions"?:"keep"\|"stop"}` | close a project's window as closing it in Atelier does (the device asks its user first); `ok` once it is gone, or when it was already closed. `sessions` answers Atelier's question about what is still busy in it: `keep` leaves its sessions and terminals running with the window closed, `stop` stops them (Claude sessions wait under Resume). Without it Atelier does what its setting says, and where that is to ask, it keeps them running when anything is busy. Refused (`error` `invalid`) while the window or one of its pop-outs has unsaved files |
-| `{"t":"follow","rid":N,"id":…,"before"?:n}` | receive a Claude session's conversation: answered with `chat`, then `chat` without `rid` as it changes. With `before`, only the page older than entry `n`: what is followed doesn't change. Following again re-sends the newest page. Refused for a terminal not listed (`not-found`) or not a Claude session (`invalid` "This is not a Claude session."); a transcript that can't be read: `failed` "The conversation can't be read. Open the terminal." |
+| `{"t":"follow","rid":N,"id":…,"before"?:n}` | receive a Claude session's conversation: answered with `chat`, then `chat` without `rid` as it changes. With `before`, only the page older than entry `n`: what is followed doesn't change. Following again re-sends the newest page. Refused for a terminal not listed (`not-found`) or not a Claude session (`invalid` "This is not a Claude session."); a transcript that can't be read: `failed` "The conversation can't be read. Open the terminal.". A followed one that can't be read any more gets that `failed` once, with the `rid` of the `follow` its page answered; its entries come again once it reads |
 | `{"t":"unfollow","id":…}` | stop receiving it (no answer) |
-| `{"t":"say","rid":N,"id":…,"text":"…"}` | type a prompt into Claude's prompt on the computer and send it, as typing it there would (Claude Code queues it while it works). `text`: 1…16 KiB of UTF-8, no control characters but newline and tab. `ok` once Enter went. Never takes the size. Refused `busy` "This request is being answered" (an answer to the dialog is going through), "Answer Claude's request first." (a wait, a dialog or a menu on screen), "Text is typed in Claude's prompt on the computer." (text there not sent yet, or typed in a window just now), "Claude's prompt isn't on screen." (another view or mode), "Claude asked something meanwhile. Check the terminal." (a dialog showed before the Enter: the text stays in Claude's prompt, no Enter); `failed` "The text didn't reach Claude's prompt." |
-| `{"t":"stop","rid":N,"id":…}` | interrupt Claude (Esc) while it works and no dialog is on screen: `ok`. Refused `invalid` "Claude isn't working." or `busy` "Answer Claude's request first." or "This request is being answered" |
-| `{"t":"escape","rid":N,"id":…}` | close a menu (Esc) while the dialog at the bottom of the screen is a `menu` other than the trust dialog and the session waits for nothing: `ok`. Otherwise `invalid` "No menu to close." (the trust dialog: "Answer in the terminal"); `busy` "This request is being answered" while an answer goes through |
-| `{"t":"dialog","rid":N,"id":…}` | read the dialog at the bottom of the screen: answered with `dialog`, or `error` `invalid` "Answer in the terminal" when there is none the host can read |
+| `{"t":"say","rid":N,"id":…,"text":"…"}` | type a prompt into Claude's prompt on the computer and send it, as typing it there would (Claude Code queues it while it works). `text`: 1…16 KiB of UTF-8, no control characters but newline and tab. `ok` once Enter went. Never takes the size. Refused `busy` "This request is being answered" (an answer to the dialog is going through), "Answer Claude's request first." (a wait no device answered, a dialog or a menu on screen), "Text is typed in Claude's prompt on the computer." (text there not sent yet, or typed in a window just now), "Claude's prompt isn't on screen." (another view or mode), "Claude asked something meanwhile. Check the terminal." (a dialog showed before the Enter: the text stays in Claude's prompt, no Enter); `failed` "The text didn't reach Claude's prompt." |
+| `{"t":"stop","rid":N,"id":…}` | interrupt Claude (Esc) while the screen shows it working (Claude Code's "esc to interrupt") and no dialog is on screen, whatever `state` says: `ok`. Refused `invalid` "Claude isn't working."; `busy` "Answer Claude's request first." (a dialog on screen, or a wait no device answered), "Text is typed in Claude's prompt on the computer." (text there, or typed in a window just now) or "This request is being answered" |
+| `{"t":"escape","rid":N,"id":…}` | close a menu (Esc) while the dialog at the bottom of the screen is a `menu` other than the trust dialog and the session waits for nothing: `ok`. Otherwise `invalid` "No menu to close." (the trust dialog, or a menu that names trust or an exit, where Esc exits Claude Code: "Answer in the terminal"); `busy` "Text is typed in Claude's prompt on the computer." (typed in a window just now), or "This request is being answered" while an answer goes through |
+| `{"t":"dialog","rid":N,"id":…}` | read the dialog at the bottom of the screen: answered with `dialog`, or `error` `invalid` "Answer in the terminal" when there is none the host can read. None on screen while a device's answer to the session's wait runs (no hook comes until the tool is done, so the `ask` stays): `busy` "This request was answered already"; the device then shows no card and reads again once the `ask` changes |
 | `{"t":"choose","rid":N,"id":…,"ask":"…","n":N,"label":"…","text"?:"…"}` | choose option `n` of the dialog a `dialog` answer showed with that `ask`. The host reads the screen again and types only if the Session's `ask` is still the part of `ask` before its `.`, the dialog on screen reads the same (the part after it), and option `n` has that `label`; else `busy` "The request changed". Plain option: its digit. `field`: its digit, then `text`, then Enter. `amend` with `text`: the arrows to it, Tab, `text`, Enter. `text`: 1…4 KiB, one line, no control characters. `ok` once the last key went |
 
-`choose` refusals: `busy` "The request changed", "This request is being answered", "This request was answered
-already"; `invalid` "Answer in the terminal" (a menu, several choices, the cursor already in a field, no such option),
+`say`, `stop`, `escape`, `dialog` and `choose` are refused as `follow` is: `not-found` "This session is not on this
+computer any more." for a terminal not listed, `invalid` "This is not a Claude session." for one that isn't.
+
+`choose` refusals: `busy` "The request changed" (also when a window typed in the terminal just before), "This request
+is being answered", "This request was answered already"; `invalid` "Answer in the terminal" (a menu, several choices, the cursor already in a field, no such option),
 "This option needs text.", "This option takes no text."; `failed` "The answer didn't go through. Open the terminal."
 (a field that didn't take the cursor or the text: keys stop there).
 
@@ -449,7 +452,8 @@ head per project with an open window (one the device may fold, as its own):
   (at most every 100 ms) and split into messages of at most 512 KiB. A changed entry the device hasn't loaded (older
   than its oldest) may be kept or ignored: it comes with its page.
 - **`conversation`** is an opaque key of what is followed: it changes when the terminal's Claude session changes
-  (`/clear`, a resume in place), when the transcript is replaced by one that doesn't continue it, and after a rewind.
+  (`/clear`, a resume in place), when the transcript is replaced by one that doesn't continue it, after a rewind, and
+  after Esc before any reply to a prompt (Claude Code branches the transcript there as a rewind does).
   A `chat` with another key replaces everything the device holds: it carries the new conversation's newest page. A
   `before` page under another key is from the new conversation: the device starts over.
 - **`pending: true`**: the session has no transcript yet (it is starting, or no prompt was sent yet); `entries` is
@@ -462,7 +466,8 @@ head per project with an open window (one the device may fold, as its own):
   review page of several), `menu` (anything else: a slash command's menu, the trust dialog). `rows`: the dialog's own
   rows above its options as drawn (a menu: all its rows), at most 40 of 300 characters, the dashed rules left out.
   `entry`: the entry it is about when exactly one fits (the running question, the running ExitPlanMode, the one
-  running tool call the request names); absent otherwise (a subagent's request, two calls alike). `several`: the
+  running tool call whose command or file the dialog's own rows name); absent otherwise (a subagent's request, two
+  calls alike, a session waiting for another tool than the dialog's). `several`: the
   options are checkboxes (listed, but answered in the terminal). `trust`: the folder trust dialog. A `menu`'s
   `options` is always empty and it has no `ask` (nor does a dialog while the Session has none). `dialog.ask` starts
   with the Session's `ask` and a `.`: while
