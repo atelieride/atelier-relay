@@ -178,7 +178,7 @@ positive integer chosen by the device; the answer repeats it.
 
 Identifiers:
 - `project`: an opaque string the host assigns (`b64url(SHA-256(canonical project root))[0..16]`); the device never
-  sees or sends file paths.
+  sends file paths; it sees them only inside a conversation's entries and dialogs (§6.6), as Claude Code shows them.
 - `id`: an atelierd terminal id, as the host lists it.
 
 ### 6.1 Host → device
@@ -198,6 +198,8 @@ Identifiers:
 | `{"t":"ok","rid":N}` / `{"t":"created","rid":N,"id":…}` | success |
 | `{"t":"error","rid":N,"code":"not-found"\|"invalid"\|"busy"\|"failed","message":"…"}` | failure; `message` is short, human, English |
 | `{"t":"bye","reason":"revoked"\|"disabled"\|"quitting"}` | the host ends the channel |
+| `{"t":"chat","id":…,"rid"?:N,"conversation":"…","entries":[Entry],"start"?:true,"pending"?:true}` | answer to `follow` (with its `rid`): the newest page of a Claude session's conversation, or with `before` the page just older than that entry; then, while the device follows it, without `rid`: the entries added or changed since, in order of `n` (§6.6) |
+| `{"t":"dialog","rid":N,"id":…,"ask"?:"…","kind":"permission"\|"plan"\|"question"\|"menu","rows":["…"],"options":[Option],"several"?:true,"entry"?:n,"trust"?:true}` | answer to `dialog`: the dialog at the bottom of the session's screen (§6.6) |
 
 ```
 Project = { "id": string, "name": string, "color": 1…8 | null, "open": boolean }
@@ -214,6 +216,8 @@ Session = {
   "detail"?: string,                    // the second line Atelier shows for it, ≤ 120 chars (below)
   "permission"?: string,                // while waiting for a permission: what for, e.g. "Bash npm test", ≤ 60 chars
   "wait"?: string,                      // while waiting for a permission the row may answer: a key of this very wait
+  "ask"?: string,                       // while waiting, for anything but a usage-limit pause: a key of this
+                                        // very wait, every kind (`wait` stays for the waits a row can answer)
   "lastMessageAt"?: number,             // ms: the last prompt or reply
   "model"?: string,                     // e.g. "Opus 5.5"
   "contextPct"?: number,                // 0…100: how much of the context window is used
@@ -272,6 +276,37 @@ Account = { "id": string, "name": string, "color": 1…8 | null, "default": bool
             "fiveHour"?: { "pct": number, "resetsAt": number /* ms */ },
             "sevenDay"?: { "pct": number, "resetsAt": number },
             "updatedAt"?: number }
+
+Entry = { "n": number,                  // 1, 2, 3… in the order Claude Code wrote them; an entry sent again with the
+                                        // same n replaces it (a tool call whose result came, an agent's report)
+          "at": number | null,          // ms
+          "interrupted"?: true,         // Esc stopped Claude here ("Interrupted · What should Claude do instead?")
+          "k": "prompt" | "reply" | "tool" | "agent" | "question" | "answer" | "todos" | "compact", … }
+
+  prompt:   "text": string              // what was typed, ≤ 16 KiB; a slash command as typed ("/model"); bash mode "! ls"
+  reply:    "text": string              // Claude's Markdown, ≤ 32 KiB
+  tool:     "tool": string,             // "Bash", "Edit", "mcp__github__get_issue"…
+            "target"?: string,          // a path relative to the project (outside it, "~/…" or absolute), a
+                                        // command's first line, a pattern, a URL; ≤ 160 chars
+            "status": "running" | "ok" | "error",
+            "summary"?: string,         // "12 lines", "+3 −1", "In background", "Rejected", "Interrupted", ≤ 80 chars
+            "detail"?: string,          // ≤ 4 KiB / 80 lines: an edit's diff ("-…"/"+…"/" …" lines, from the call while
+                                        // it waits, from the result once done), a command's output tail, an error;
+                                        // ExitPlanMode: the plan's Markdown, ≤ 16 KiB
+            "feedback"?: string         // the user's words when they rejected the call with feedback, ≤ 2 KiB
+  agent:    "description": string, "status": "running" | "ok" | "error", "report"?: string   // ≤ 8 KiB
+  question: "questions": [{ "header"?: string, "question": string, "several"?: true,
+                            "options": [{ "label": string, "description"?: string }] }],
+            "status": "running" | "ok" | "error"        // running: waiting for the answer
+  answer:   "text": string              // one answer as given, or one "question → answer" line per question
+  todos:    "items": [{ "text": string, "status": "pending" | "in_progress" | "completed" | string }]
+  compact:  nothing more: the context was compacted here
+
+Option = { "n": 1…9,                    // the digit that chooses it on the computer
+           "label": string,             // as the dialog draws it (a wrapped label joined), ≤ 300 chars
+           "field"?: true,              // choosing it puts the cursor in a text field: `choose` needs `text`
+           "amend"?: true }             // it can carry text (Tab to amend): `choose` with `text` sends it, without
+                                        // `text` it is chosen as it is
 ```
 
 - `projects`: every project with an open window, every project with a live terminal, then Atelier's recent projects,
@@ -308,7 +343,7 @@ Account = { "id": string, "name": string, "color": 1…8 | null, "default": bool
 
 | Message | Effect |
 |---|---|
-| `{"t":"attach","rid":N,"id":…,"cols":C,"rows":R}` | start watching a terminal; the host resizes it to `C×R` (§6.3), sends `snapshot`, then `out`, then `ok` |
+| `{"t":"attach","rid":N,"id":…,"cols":C,"rows":R,"fit"?:true}` | start watching a terminal; the host resizes it to `C×R` (§6.3; with `fit`, not always), sends `snapshot`, then `out`, then `ok` |
 | `{"t":"detach","id":…}` | stop watching |
 | `{"t":"input","id":…,"data":"…"}` | type into an attached terminal (≤ 64 KiB per message) |
 | `{"t":"resize","id":…,"cols":C,"rows":R}` | the device's view changed size |
@@ -326,6 +361,21 @@ Account = { "id": string, "name": string, "color": 1…8 | null, "default": bool
 | `{"t":"closePlace","rid":N,"project":…,"place":…,"sessions"?:"move"\|"stop"}` | close a workspace or an activity as its Close… does in Atelier (the device asks its user first): what is in it moves (`move`, the default) to the workspace above (below, for the first) or, for an activity, to its workspace; `stop` stops it instead, its Claude sessions waiting under Resume. A project's last workspace stays (`error` `invalid`) |
 | `{"t":"openWindow","rid":N,"project":…}` | open a listed project's window as opening a recent project in Atelier does (one already open comes to the front); `ok` once it is open |
 | `{"t":"closeWindow","rid":N,"project":…,"sessions"?:"keep"\|"stop"}` | close a project's window as closing it in Atelier does (the device asks its user first); `ok` once it is gone, or when it was already closed. `sessions` answers Atelier's question about what is still busy in it: `keep` leaves its sessions and terminals running with the window closed, `stop` stops them (Claude sessions wait under Resume). Without it Atelier does what its setting says, and where that is to ask, it keeps them running when anything is busy. Refused (`error` `invalid`) while the window or one of its pop-outs has unsaved files |
+| `{"t":"follow","rid":N,"id":…,"before"?:n}` | receive a Claude session's conversation: answered with `chat`, then `chat` without `rid` as it changes. With `before`, only the page older than entry `n`: what is followed doesn't change. Following again re-sends the newest page. Refused for a terminal not listed (`not-found`) or not a Claude session (`invalid` "This is not a Claude session."); a transcript that can't be read: `failed` "The conversation can't be read. Open the terminal.". A followed one that can't be read any more gets that `failed` once, with the `rid` of the `follow` its page answered; its entries come again once it reads |
+| `{"t":"unfollow","id":…}` | stop receiving it (no answer) |
+| `{"t":"say","rid":N,"id":…,"text":"…"}` | type a prompt into Claude's prompt on the computer and send it, as typing it there would (Claude Code queues it while it works). `text`: 1…16 KiB of UTF-8, no control characters but newline and tab. `ok` once Enter went. Never takes the size. Refused `busy` "This request is being answered" (an answer to the dialog is going through), "Answer Claude's request first." (a wait, but for a permission or plan request a device answered; a dialog or a menu on screen), "Text is typed in Claude's prompt on the computer." (text there not sent yet, or typed in a window just now), "Claude's prompt isn't on screen." (another view or mode), "Claude asked something meanwhile. Check the terminal." (a dialog showed before the Enter: the text stays in Claude's prompt, no Enter); `failed` "The text didn't reach Claude's prompt." |
+| `{"t":"stop","rid":N,"id":…}` | interrupt Claude (Esc) while the screen shows it working (Claude Code's "esc to interrupt") and no dialog is on screen, whatever `state` says: `ok`. Refused `invalid` "Claude isn't working."; `busy` "Answer Claude's request first." (a dialog on screen, or a wait but for a permission or plan request a device answered), "Text is typed in Claude's prompt on the computer." (text there, or typed in a window just now) or "This request is being answered" |
+| `{"t":"escape","rid":N,"id":…}` | close a menu (Esc) while the dialog at the bottom of the screen is a `menu` other than the trust dialog and the session waits for nothing: `ok`. Otherwise `invalid` "No menu to close." (the trust dialog, or a menu that names trust or an exit, where Esc exits Claude Code: "Answer in the terminal"); `busy` "Text is typed in Claude's prompt on the computer." (typed in a window just now), or "This request is being answered" while an answer goes through |
+| `{"t":"dialog","rid":N,"id":…}` | read the dialog at the bottom of the screen: answered with `dialog`, or `error` `invalid` "Answer in the terminal" when there is none the host can read. None on screen once a device answered a permission or plan request (its tool running, or turned down with "No": no hook comes meanwhile, so the `ask` stays): `busy` "This request was answered already"; the device then shows no card and reads again once the `ask` changes. A question's next page keeps its `ask`: between pages, "Answer in the terminal" as when none is on screen |
+| `{"t":"choose","rid":N,"id":…,"ask":"…","n":N,"label":"…","text"?:"…"}` | choose option `n` of the dialog a `dialog` answer showed with that `ask`. The host reads the screen again and types only if the Session's `ask` is still the part of `ask` before its `.`, the dialog on screen reads the same (the part after it), and option `n` has that `label`; else `busy` "The request changed". Plain option: its digit. `field`: its digit, then `text`, then Enter. `amend` with `text`: the arrows to it, Tab, `text`, Enter. `text`: 1…4 KiB, one line, no control characters. `ok` once the last key went |
+
+`say`, `stop`, `escape`, `dialog` and `choose` are refused as `follow` is: `not-found` "This session is not on this
+computer any more." for a terminal not listed, `invalid` "This is not a Claude session." for one that isn't.
+
+`choose` refusals: `busy` "The request changed" (also when a window typed in the terminal just before), "This request
+is being answered", "This request was answered already"; `invalid` "Answer in the terminal" (a menu, several choices, the cursor already in a field, no such option),
+"This option needs text.", "This option takes no text."; `failed` "The answer didn't go through. Open the terminal."
+(a field that didn't take the cursor or the text: keys stop there).
 
 `cols` and `rows` are integers 2…1000. Input to a terminal the device has not attached is refused (`error`, `invalid`).
 
@@ -354,11 +404,20 @@ A terminal has one size. The view that most recently attached, resized, or typed
 Every attached view learns about a size it doesn't own through `size`. The device then shows the terminal scaled
 down to fit, with an action to take the size back.
 
+An `attach` with `"fit":true` to a Claude session that is open in an Atelier window doesn't take the size: the
+`snapshot` comes at the terminal's size (the device shows it fitted), and the device's own size is kept for later.
+Typing (`input`) or `resize` takes it, as for any attach. With no Atelier window having the terminal open, or for a
+plain terminal, `fit` changes nothing. A device sends `fit` only to a host that answered `follow`.
+
 ### 6.4 Limits (host side)
 
 - At most 200 messages per second and 1 MiB of `input` per second per channel; creating at most 10 sessions per
   minute per channel; `answer`, `rename`, `close`, `resume`, `dismiss`, `workspace`, `activity`, `renamePlace`, `move`,
   `closePlace`, `openWindow` and `closeWindow` together at most 30 per minute; `push` at most 5 per minute. Beyond: `error` with `busy`; sustained abuse closes the channel.
+- `follow` and `dialog` together at most 120 per minute (beyond: `busy` "Too many requests; try again in a minute."); `say`,
+  `stop`, `escape` and `choose` together at most 30 per minute, apart from the row actions' (beyond: `busy` "Too many
+  changes at once; try again in a minute."); at most 16 sessions followed at once per channel (beyond: `busy` "Too many
+  conversations open.").
 - When more than 8 MiB of output is queued for a channel (a slow link), the host closes the channel; the device
   reconnects and attaches again.
 - The device can't name paths, commands, accounts' directories or profiles: only listed projects, places, accounts,
@@ -386,6 +445,37 @@ head per project with an open window (one the device may fold, as its own):
   pinned rows (`pins`) before the rest.
 - **A folded group's dot**: the first that applies of waiting (a row in Needs you), working, done (a row in Ready for
   review), something to resume.
+
+### 6.6 Conversation
+
+- **Following.** `follow` answers with the newest page: at most 200 entries and 512 KiB of JSON (at least one entry).
+  `start: true`: the page holds entry 1 (nothing older). `before: n` answers the page of entries older than `n`.
+  While followed, the host sends `chat` without `rid` with every entry added or changed, in order of `n`, coalesced
+  (at most every 100 ms) and split into messages of at most 512 KiB. A changed entry the device hasn't loaded (older
+  than its oldest) may be kept or ignored: it comes with its page.
+- **`conversation`** is an opaque key of what is followed: it changes when the terminal's Claude session changes
+  (`/clear`, a resume in place), when the transcript is replaced by one that doesn't continue it, after a rewind, and
+  after Esc before any reply to a prompt (Claude Code branches the transcript there as a rewind does).
+  A `chat` with another key replaces everything the device holds: it carries the new conversation's newest page. A
+  `before` page under another key is from the new conversation: the device starts over.
+- **`pending: true`**: the session has no transcript yet (it is starting, or no prompt was sent yet); `entries` is
+  empty and `start` true. Entries follow under the same key once Claude Code writes the file.
+- **Reconnecting:** follow again; the newest page replaces entries of the same `n`; nothing older is lost (`before`).
+- **Not shown:** Claude's thinking, Claude Code's own messages (hooks, reminders, command output), a subagent's own
+  tool calls (only its report), queued prompts until Claude takes them.
+- **Answering.** When `waitingFor` is set, after sending a slash command, or while a followed conversation is `pending` (this is how the folder trust dialog gets its card), the device asks `dialog`. Its `kind`:
+  `permission`, `plan` (a plan approval), `question` (Claude's question, one page at a time: each question, then the
+  review page of several), `menu` (anything else: a slash command's menu, the trust dialog). `rows`: the dialog's own
+  rows above its options as drawn (a menu: all its rows), at most 40 of 300 characters, the dashed rules left out.
+  `entry`: the entry it is about when exactly one fits (the running question, the running ExitPlanMode, the one
+  running call of the tool the session waits for whose request the dialog asks: a file named on the dialog's path or
+  question row, never in the diff or content it shows; a command as a whole); absent otherwise (a subagent's request,
+  two calls alike, a session waiting for another tool than the dialog's). `several`: the
+  options are checkboxes (listed, but answered in the terminal). `trust`: the folder trust dialog. A `menu`'s
+  `options` is always empty and it has no `ask` (nor does a dialog while the Session has none). `dialog.ask` starts
+  with the Session's `ask` and a `.`: while
+  the Session's `ask` is the same, the device may keep its card; after an answer, while the session still waits, it
+  asks `dialog` again (the next question).
 
 ## 7. Push notifications
 
