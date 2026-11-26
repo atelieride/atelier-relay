@@ -293,12 +293,14 @@ Account = { "id": string, "name": string, "color": 1…8 | null, "default": bool
   known (a window whose reset has passed is left out). Accounts are names and colors, never directories.
 - `look`: Atelier's appearance, so a device can dress like the computer: the theme in use, its terminal settings and
   every theme with its colors resolved (no CSS, no `var()`). `colors` holds at least the interface tokens `bg-0`…`bg-3`,
-  `bg-float`, `line`, `line-soft`, `line-strong`, `text`, `text-2`…`text-4`, `text-error`, `link`, `violet`,
-  `violet-soft`, `violet-light`, `pink`, `on-brand`, `waiting`, `working`, `done`, `error`, `ws-1`…`ws-8`,
+  `bg-float`, `bg-sel`, `line`, `line-soft`, `line-strong`, `text`, `text-2`…`text-4`, `text-error`, `link`, `violet`,
+  `violet-soft`, `violet-light`, `pink`, `brand`, `on-brand`, `waiting`, `working`, `done`, `error`, `ws-1`…`ws-8`,
   `person-1`…`person-8`, `worktree`, `worktree-text`, `abyss`, and the terminal tokens `term-bg`, `term-fg`,
   `term-cursor`, `term-sel`, `ansi-0`…`ansi-15`; a device ignores tokens it doesn't know and falls back on its own for
-  one it misses. A theme a device doesn't know by id still comes with all its colors. `font` is a family name of the
-  computer's: a device without that font uses its own monospaced one.
+  one it misses. `brand` is the theme's one solid fill (buttons, bars, the mark), not always the middle of `violet` and
+  `pink`; `bg-sel` is a selected row's background. A computer from before these two sends neither: a device then takes
+  the middle of `violet` and `pink`, and `violet` at 12%. A theme a device doesn't know by id still comes with all its
+  colors. `font` is a family name of the computer's: a device without that font uses its own monospaced one.
 - `layout`: how the project's sidebar is arranged, as its window last showed it; `null` while Atelier has never shown
   that project with iPhone access on. Ids in it that no longer exist are ignored.
 
