@@ -396,7 +396,10 @@ then says that Atelier on that computer needs an update for it.
 ### 6.3 Terminal size
 
 A terminal has one size. The view that most recently attached, resized, or typed owns it:
-- `attach` and `input` from the device resize the terminal to the device's last `C×R` when it differs;
+- `attach`, `resize`, and an `input` that types something (text, Enter, Backspace, Ctrl+C, a paste) resize the
+  terminal to the device's last `C×R` when it differs. Any other `input` (arrows, Esc, Tab, mouse and focus reports,
+  the terminal's own answers) leaves the size: a device that means such a key to take the size sends `resize` first.
+  A device's terminal answers (focus, cursor, device and mode reports) are never the person's input.
 - typing or resizing in an Atelier window takes the size back for that window;
 - when the device detaches (or its channel ends) and an Atelier window shows the terminal, the window's last size is
   restored.
@@ -406,8 +409,8 @@ down to fit, with an action to take the size back.
 
 An `attach` with `"fit":true` to a Claude session that is open in an Atelier window doesn't take the size: the
 `snapshot` comes at the terminal's size (the device shows it fitted), and the device's own size is kept for later.
-Typing (`input`) or `resize` takes it, as for any attach. With no Atelier window having the terminal open, or for a
-plain terminal, `fit` changes nothing. A device sends `fit` only to a host that answered `follow`.
+`resize`, or an `input` that types something, takes it, as for any attach. With no Atelier window having the terminal
+open, or for a plain terminal, `fit` changes nothing. A device sends `fit` only to a host that answered `follow`.
 
 ### 6.4 Limits (host side)
 
