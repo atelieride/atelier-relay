@@ -200,8 +200,18 @@ Identifiers:
 | `{"t":"bye","reason":"revoked"\|"disabled"\|"quitting"}` | the host ends the channel |
 | `{"t":"chat","id":…,"rid"?:N,"conversation":"…","entries":[Entry],"start"?:true,"pending"?:true}` | answer to `follow` (with its `rid`): the newest page of a Claude session's conversation, or with `before` the page just older than that entry; then, while the device follows it, without `rid`: the entries added or changed since, in order of `n` (§6.6) |
 | `{"t":"dialog","rid":N,"id":…,"ask"?:"…","kind":"permission"\|"plan"\|"question"\|"menu","rows":["…"],"options":[Option],"several"?:true,"entry"?:n,"trust"?:true}` | answer to `dialog`: the dialog at the bottom of the session's screen (§6.6) |
+| `{"t":"contextStep","rid":N,"id":…,"phase":"start"\|"mcp"\|"count","connected"?:n,"total"?:n}` | a `context` request's progress: the private copy of the session starting, its MCP servers connecting (`connected` of `total`), its tokens being counted. Sent only when it changes; none when the request joined an analysis already running |
+| `{"t":"context","rid":N,"id":…,"report":ContextReport}` | answer to `context`: what fills the session's context (below) |
 
 ```
+ContextReport = { "at": ms, "model"?: string, "total": n, "max": n, "autoCompactAt"?: n, "buffer": n, "free": n,
+  "resumed": boolean, "groups": { "system": n, "messages": n, "mcp": n, "memory": n, "skills": n },
+  "system": [{ "name": string, "tokens": n }], "deferred": { "mcp": n, "system": n },
+  "servers": [{ "name": string, "scope"?: string, "inContext": n, "loaded": n, "deferred": n, "deferredTokens": n }],
+  "offline": n, "memory": [{ "name": string, "type": string, "tokens": n }],
+  "skills": [{ "kind": "skill" | "agent", "source": string, "plugin"?: string, "count": n, "tokens": n }],
+  "messages": { "tools": [{ "name": string, "tokens": n }], "otherTools": n, "toolsTotal": n, "user": n,
+    "assistant": n, "attachments": n, "other": n } }
 Project = { "id": string, "name": string, "color": 1…8 | null, "open": boolean }
 
 Session = {
@@ -371,6 +381,7 @@ Option = { "n": 1…9,                    // the digit that chooses it on the co
 | `{"t":"choose","rid":N,"id":…,"ask":"…","n":N,"label":"…","text"?:"…"}` | choose option `n` of the dialog a `dialog` answer showed with that `ask`. The host reads the screen again and types only if the Session's `ask` is still the part of `ask` before its `.`, the dialog on screen reads the same (the part after it), and option `n` has that `label`; else `busy` "The request changed". Plain option: its digit. `field`: its digit, then `text`, then Enter. `amend` with `text`: the arrows to it, Tab, `text`, Enter. `text`: 1…4 KiB, one line, no control characters. `ok` once the last key went |
 | `{"t":"image","rid":N,"id":…,"type":"png"\|"jpeg","data":"…"}` | hand the computer an image for a listed terminal (a Claude session, or a terminal the device attached), for a `say` or a `paste` of that terminal. `data`: the image's bytes in base64url without padding (as every binary value, §1; nothing else is accepted), 1 byte…2 MiB once decoded, starting with the signature of the PNG or JPEG `type` names. The host keeps it in a file only the user can read, where Atelier keeps the images pasted into its own terminals (removed after a day), and answers `{"t":"ok","rid":N,"image":"…"}`: an opaque reference (1…64 characters) that names it in a `say` or `paste` of that terminal, on this channel, for 10 minutes, until used up. Refused `invalid` "This image can't be used." (another type, a wrong signature, too large), "Open this terminal before typing into it." (a terminal that isn't a Claude session and that the device hasn't attached); `failed` "The image could not be saved on the computer."; for a terminal not listed, `not-found` as `say` |
 | `{"t":"paste","rid":N,"id":…,"image":"…"}` | paste an image into an attached terminal as Atelier's own Paste does: its file's path, bracketed when the program asked for bracketed paste; `ok` once typed, which uses the reference up. The device's later `input` and `paste` to that terminal are typed after it, in order. Takes the size as `input` does (§6.3). Refused `invalid` "Open this terminal before typing into it." (not attached), "The image isn't on the computer any more. Send it again."; `failed` "The image could not be pasted." (the screen couldn't be read to know how the program takes a paste) |
+| `{"t":"context","rid":N,"id":…}` | what fills a Claude session's context, as Atelier's Context Usage analyses it: a private copy of the session on the computer (nothing sent to Claude, nothing saved) answers Claude Code's own count, the same numbers as `/context`; a few seconds, up to about a minute while MCP servers connect. `contextStep` messages while it runs, then `context`. Names and token counts only: a memory file by its file name, a server by its name with the number of its tools loaded, never a path, a command or a server's config; each list keeps its largest 40 rows. Refused as `follow` is; `invalid` "Claude isn't running in this session now."; `busy` "The computer is analyzing other sessions; try again in a moment." (phones' analyses run two at once, whichever phones and sessions); `failed` "Claude Code wasn't found on the computer.", "This session runs on a Claude account Atelier doesn't know.", "This version of Claude Code doesn't report its context.", "Claude Code didn't answer in time.", "The session couldn't be analyzed." |
 
 `say`, `stop`, `escape`, `dialog` and `choose` are refused as `follow` is: `not-found` "This session is not on this
 computer any more." for a terminal not listed, `invalid` "This is not a Claude session." for one that isn't.
@@ -429,6 +440,7 @@ open, or for a plain terminal, `fit` changes nothing. A device sends `fit` only 
   `say`, `stop`, `escape` and `choose`. The relay's own budget (§4.3: 4 MiB per 10 s
   from a device) is the device's to keep: it sends one image at a time, as small as reads well (Claude's API scales
   larger ones down anyway), and waits when the next would exceed it.
+- `context` at most 6 per minute per channel (beyond: `busy` "Too many analyses at once; try again in a minute.").
 - When more than 8 MiB of output is queued for a channel (a slow link), the host closes the channel; the device
   reconnects and attaches again.
 - The device can't name paths, commands, accounts' directories or profiles: only listed projects, places, accounts,
