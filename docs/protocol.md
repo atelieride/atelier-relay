@@ -212,7 +212,7 @@ ContextReport = { "at": ms, "model"?: string, "total": n, "max": n, "autoCompact
   "skills": [{ "kind": "skill" | "agent", "source": string, "plugin"?: string, "count": n, "tokens": n }],
   "messages": { "tools": [{ "name": string, "tokens": n }], "otherTools": n, "toolsTotal": n, "user": n,
     "assistant": n, "attachments": n, "other": n } }
-Project = { "id": string, "name": string, "color": 1…8 | null, "open": boolean }
+Project = { "id": string, "name": string, "color": 1…12 | null, "open": boolean }   // 9…12 from a computer with twelve colors; a device from before reads them as none
 
 Session = {
   "id": string, "project": string, "title": string, "claude": boolean,
@@ -289,8 +289,9 @@ Layout = {
   "workspaces"?: {                                    // absent when workspaces are off in that project
     "active": string,                                 // the place in front
     "activities": boolean,                            // whether Atelier shows activities
-    "places": [{ "id": string, "name": string, "color": 1…8, "folder"?: string,
-                 "parent"?: string, "open": boolean }],   // sidebar order; `parent` marks an activity
+    "places": [{ "id": string, "name": string, "color": 1…12, "folder"?: string,
+                 "parent"?: string, "open": boolean }],   // sidebar order; `parent` marks an activity;
+                                                      // a color 9…12 reads as none on a device from before twelve
     "members": { "<session, terminal or resumable id>": "<place id>" }
   }
 }
@@ -365,8 +366,8 @@ Option = { "n": 1…9,                    // the digit that chooses it on the co
 - `look`: Atelier's appearance, so a device can dress like the computer: the theme in use, its terminal settings and
   every theme with its colors resolved (no CSS, no `var()`). `colors` holds at least the interface tokens `bg-0`…`bg-3`,
   `bg-float`, `bg-sel`, `line`, `line-soft`, `line-strong`, `text`, `text-2`…`text-4`, `text-error`, `link`, `violet`,
-  `violet-soft`, `violet-light`, `pink`, `brand`, `on-brand`, `waiting`, `working`, `done`, `error`, `ws-1`…`ws-8`,
-  `person-1`…`person-8`, `worktree`, `worktree-text`, `abyss`, and the terminal tokens `term-bg`, `term-fg`,
+  `violet-soft`, `violet-light`, `pink`, `brand`, `on-brand`, `waiting`, `working`, `done`, `error`, `ws-1`…`ws-12`
+  (`ws-1`…`ws-8` from a computer before twelve colors), `person-1`…`person-8`, `worktree`, `worktree-text`, `abyss`, and the terminal tokens `term-bg`, `term-fg`,
   `term-cursor`, `term-sel`, `ansi-0`…`ansi-15`; a device ignores tokens it doesn't know and falls back on its own for
   one it misses. `brand` is the theme's one solid fill (buttons, bars, the mark), not always the middle of `violet` and
   `pink`; `bg-sel` is a selected row's background. A computer from before these two sends neither: a device then takes
