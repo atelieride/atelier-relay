@@ -237,6 +237,7 @@ Session = {
                                         // background work as the row's chip counts it; idle: only capped items remain
   "scheduled"?: number,                 // wake-ups set (cron jobs, loops)
   "wakeAt"?: number,                    // ms: the soonest wake-up that has a time; absent when none has one
+  "background"?: Background,            // what runs and the wake-ups one by one (below); absent from earlier hosts
   "profile"?: string,                   // the terminal profile's label when not the default, ≤ 40 chars
   "worktree"?: true,                    // `folder` names a linked git worktree
   "account"?: string,                   // an Account id (from `usage`), only when not the default account
@@ -248,6 +249,30 @@ Session = {
            "checks"?: "pass" | "fail" | "pending" },
   "cost"?: { "usd": number, "added": number, "removed": number }
 }
+
+Background = {                                        // as Atelier's Background popover lists it; at most 20 items
+  "items": [{                                         // agents, each followed by what it launched (`nested`), then
+    "kind": "agent" | "shell" | "monitor" | "other",  // shells, monitors and other tasks, servers among them
+    "label": string,                                  // ≤ 120 chars
+    "command"?: string,                               // a shell's or monitor's command (redacted, ≤ 200 chars) when
+                                                      // the label describes it rather than being it
+    "since"?: number,                                 // ms it started; absent for a subagent only the count knows
+    "state": "running" | "idle" | "watcher" | "server",   // running: counts as work; idle: past its cap, runs, no
+                                                      // longer counted; watcher: lasts the whole session; server:
+                                                      // listens on `ports`
+    "ports"?: [number],
+    "nested"?: true,                                  // launched by the agent above it
+    "waiting"?: true                                  // an agent done with its turn, waiting on work it launched
+  }],
+  "wakes": [{                                         // at most 10
+    "label": string,                                  // a self-paced /loop's task ("Autonomous loop" without one),
+                                                      // else the cron's label; ≤ 120 chars
+    "loop"?: true, "recurring"?: true,
+    "next": number | null,                            // ms; null without a time (a loop's wake-up that fired)
+    "checking"?: true                                 // a loop's fired wake-up Claude is on now (it works or waits on
+                                                      // the person); without it, that wake-up passed
+  }]
+}                                                     // no agent's last event: it would change at each tool call
 
 Resumable = { "id": string, "project": string, "title": string, "color": "#RRGGBB", "endedAt": number,
               "lastMessageAt"?: number, "account"?: string }
