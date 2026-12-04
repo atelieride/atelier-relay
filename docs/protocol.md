@@ -202,7 +202,7 @@ Identifiers:
 | `{"t":"dialog","rid":N,"id":…,"ask"?:"…","kind":"permission"\|"plan"\|"question"\|"menu","rows":["…"],"options":[Option],"several"?:true,"entry"?:n,"trust"?:true}` | answer to `dialog`: the dialog at the bottom of the session's screen (§6.6) |
 | `{"t":"contextStep","rid":N,"id":…,"phase":"start"\|"mcp"\|"count","connected"?:n,"total"?:n}` | a `context` request's progress: the private copy of the session starting, its MCP servers connecting (`connected` of `total`), its tokens being counted. Sent only when it changes; none when the request joined an analysis already running |
 | `{"t":"context","rid":N,"id":…,"report":ContextReport}` | answer to `context`: what fills the session's context (below) |
-| `{"t":"changes","rid":N,"project":…,"repos":[Repo],"files":[ChangedFile],"more"?:n}` | answer to `changes`: the files changed in a project, as Atelier's Changes lists them, and which session changed each (below) |
+| `{"t":"changes","rid":N,"project":…,"repos":[Repo],"files":[ChangedFile],"more"?:n,"truncated"?:n}` | answer to `changes`: the files changed in a project, as Atelier's Changes lists them, and which session changed each (below) |
 | `{"t":"diff","rid":N,"key":…,"hunks":[Hunk],"binary"?:true,"large"?:true,"cut"?:true}` | answer to `diff`: one changed file's difference against `HEAD` (below) |
 
 ```
@@ -216,7 +216,7 @@ ContextReport = { "at": ms, "model"?: string, "total": n, "max": n, "autoCompact
     "assistant": n, "attachments": n, "other": n } }
 Changes = { "files": n, "added": n, "removed": n }   // added/removed: git's counts; files without counts add 0
 Project = { "id": string, "name": string, "color": 1…12 | null, "open": boolean,   // 9…12 from a computer with twelve colors; a device from before reads them as none
-            "changes"?: Changes }          // a project with an open window and at least one changed file
+            "changes"?: Changes }          // a project with an open window, read by git, and at least one changed file
 
 Session = {
   "id": string, "project": string, "title": string, "claude": boolean,
@@ -381,13 +381,16 @@ Option = { "n": 1…9,                    // the digit that chooses it on the co
   "Has a question", "Usage limit · continues at 15:45", "Stopped: Rate limit", "In background · tests", what it is
   doing ("Edit README.md"), "Starting…".
 - `changes` (in a `Project` and a `Session`): how much is changed now, for the pill and the Changes button; absent
-  when nothing is (a project without an open window has none). A host from before Changes sends none anywhere: the
-  device then offers nothing of it. Counts are git's; a file without counts (untracked, binary) adds 0.
+  when nothing is (a project without an open window has none, nor one whose window just opened until git has read each
+  of its repositories). A host from before Changes sends none anywhere: the device then offers nothing of it. Counts
+  are git's; a file without counts (untracked, binary) adds 0.
 - `changes` (the message): at most 500 `files`, rows with a non-empty `by` first, then the others, each group by repo
-  then path; `more` is how many were left out. `by` has one entry per terminal id, in the order Atelier keeps them;
-  `unsure` when every attribution of that id for the file is unsure. The device never names a path: `key` is the first
-  22 characters of base64url(SHA-256(`"atelier-change-v1\0" + repoRoot + "\0" + rel`)) and `Repo.id` the first 16 of
-  base64url(SHA-256(`"atelier-repo-v1\0" + repoRoot`)), both opaque to the device.
+  then path; `more` is how many were left out, `truncated` how many of those git's status itself left out (past its
+  limit: thousands of untracked files), which no session is known to have made. `by` has one entry per terminal id, in
+  the order Atelier keeps them; `unsure` when every attribution of that id for the file is unsure. The device never
+  names a path: `key` is the first 22 characters of base64url(SHA-256(`"atelier-change-v1\0" + repoRoot + "\0" +
+  rel`)) and `Repo.id` the first 16 of base64url(SHA-256(`"atelier-repo-v1\0" + repoRoot`)), both opaque to the
+  device.
 - `diff`: the old side is `HEAD:<from ?? path>` (none for `?` and `A`), the new side the file on disk (none for `D`).
   Either side over 1 MiB gives `large` and no hunks; a NUL in the first 8 KiB of either gives `binary` and no hunks.
   Hunks carry 3 context lines; at most 2000 lines in all of them, past which `cut`. A symbolic link, or a path that
@@ -442,8 +445,8 @@ Option = { "n": 1…9,                    // the digit that chooses it on the co
 | `{"t":"image","rid":N,"id":…,"type":"png"\|"jpeg","data":"…"}` | hand the computer an image for a listed terminal (a Claude session, or a terminal the device attached), for a `say` or a `paste` of that terminal. `data`: the image's bytes in base64url without padding (as every binary value, §1; nothing else is accepted), 1 byte…2 MiB once decoded, starting with the signature of the PNG or JPEG `type` names. The host keeps it in a file only the user can read, where Atelier keeps the images pasted into its own terminals (removed after a day), and answers `{"t":"ok","rid":N,"image":"…"}`: an opaque reference (1…64 characters) that names it in a `say` or `paste` of that terminal, on this channel, for 10 minutes, until used up. Refused `invalid` "This image can't be used." (another type, a wrong signature, too large), "Open this terminal before typing into it." (a terminal that isn't a Claude session and that the device hasn't attached); `failed` "The image could not be saved on the computer."; for a terminal not listed, `not-found` as `say` |
 | `{"t":"paste","rid":N,"id":…,"image":"…"}` | paste an image into an attached terminal as Atelier's own Paste does: its file's path, bracketed when the program asked for bracketed paste; `ok` once typed, which uses the reference up. The device's later `input` and `paste` to that terminal are typed after it, in order. Takes the size as `input` does (§6.3). Refused `invalid` "Open this terminal before typing into it." (not attached), "The image isn't on the computer any more. Send it again."; `failed` "The image could not be pasted." (the screen couldn't be read to know how the program takes a paste) |
 | `{"t":"context","rid":N,"id":…}` | what fills a Claude session's context, as Atelier's Context Usage analyses it: a private copy of the session on the computer (nothing sent to Claude, nothing saved) answers Claude Code's own count, the same numbers as `/context`; a few seconds, up to about a minute while MCP servers connect. `contextStep` messages while it runs, then `context`. Names and token counts only: a memory file by its file name, a server by its name with the number of its tools loaded, never a path, a command or a server's config; each list keeps its largest 40 rows. Refused as `follow` is; `invalid` "Claude isn't running in this session now."; `busy` "The computer is analyzing other sessions; try again in a moment." (phones' analyses run two at once, whichever phones and sessions); `failed` "Claude Code wasn't found on the computer.", "This session runs on a Claude account Atelier doesn't know.", "This version of Claude Code doesn't report its context.", "Claude Code didn't answer in time.", "The session couldn't be analyzed." |
-| `{"t":"changes","rid":N,"project":…}` | the files changed in a listed project's repositories, as Atelier's Changes lists them, each with the sessions that changed it: answered with `changes`. Refused `not-found` as `follow` is for a project not listed; `invalid` "Open this project's window on the computer to see its changes." for a project without an open window |
-| `{"t":"diff","rid":N,"project":…,"key":"…"}` | one file's difference, by the `key` a `changes` answer gave (22 characters of `A-Za-z0-9_-`): answered with `diff`. Refused `not-found` "That file is no longer changed." for a key unknown or no longer in the project's changes; `invalid` for a project without an open window, as `changes` |
+| `{"t":"changes","rid":N,"project":…}` | the files changed in a listed project's repositories, as Atelier's Changes lists them, each with the sessions that changed it: answered with `changes`. Refused `not-found` as `follow` is for a project not listed; `invalid` "Open this project's window on the computer to see its changes." for a project without an open window; `busy` "Atelier is still reading this project's changes." when its window just opened (or Atelier just started) and git hasn't read each of its repositories yet: the host waits up to 5 s for that first, and the device shows it as loading and asks again |
+| `{"t":"diff","rid":N,"project":…,"key":"…"}` | one file's difference, by the `key` a `changes` answer gave (22 characters of `A-Za-z0-9_-`): answered with `diff`. Refused `not-found` "That file is no longer changed." for a key unknown or no longer in the project's changes; `invalid` for a project without an open window and `busy` while git is still reading it, as `changes` |
 
 `say`, `stop`, `escape`, `dialog` and `choose` are refused as `follow` is: `not-found` "This session is not on this
 computer any more." for a terminal not listed, `invalid` "This is not a Claude session." for one that isn't.
@@ -504,7 +507,8 @@ open, or for a plain terminal, `fit` changes nothing. A device sends `fit` only 
   larger ones down anyway), and waits when the next would exceed it.
 - `context` at most 6 per minute per channel (beyond: `busy` "Too many analyses at once; try again in a minute.").
 - `changes` at most 20 per minute and `diff` at most 60 per minute per channel (beyond: `busy` "Too many requests; try
-  again in a moment.").
+  again in a moment."). That budget is the device's to keep: what it reads again by itself as the counts change goes
+  at most once every 3 s, the last change always read.
 - When more than 8 MiB of output is queued for a channel (a slow link), the host closes the channel; the device
   reconnects and attaches again.
 - The device can't name paths, commands, accounts' directories or profiles: only listed projects, places, accounts,
