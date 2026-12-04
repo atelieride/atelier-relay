@@ -538,8 +538,10 @@ Push Notification service (APNs); what they say is sealed for the device, so nei
 - **Host**: keeps each device's token, env and `pushKey` (encrypted at rest, like its own identity), forgets them when
   the device is removed, unregisters or the relay reports the token dead, and decides when to notify (which events, and
   only while its user is away from the computer, as its settings say). Each notice is the plaintext
-  `{"v":1,"kind":"waiting"|"done"|"error","title":…,"subtitle":<project name>,"body":…,"project":…,"id":<terminal id>,"at":<ms>}`
-  (≤ 1024 bytes of UTF-8; `title` ≤ 80 chars, `body` ≤ 200), sealed as
+  `{"v":1,"kind":"waiting"|"done"|"error","title":…,"subtitle":<project name>,"body":…,"project":…,"id":<terminal id>,"at":<ms>,"wait"?:…}`
+  (≤ 1024 bytes of UTF-8; `title` ≤ 80 chars, `body` ≤ 200). `wait` is only on a `waiting` notice about a permission
+  the session's row can answer: the same key as that session's `wait` in `state` (§6.1), never cut to fit. The notice
+  is sealed as
   `p = b64url(nonce ‖ AES-256-GCM(pushKey, nonce, plaintext, aad = "atelier-push-v1" ‖ keyId))` with a random 12-byte
   nonce. It sends the relay `{"t":"push","id":<16 random bytes, b64url>,"to":<token>,"env":…,"k":keyId,"p":p}`, plus
   `"c":<collapse key>` (≤ 64 chars of `[A-Za-z0-9_-]`) when a newer notice about the same session should replace an
@@ -555,4 +557,7 @@ Push Notification service (APNs); what they say is sealed for the device, so nei
   APNs credentials answers status 503 with reason `NotConfigured`.
 - **Device again**: the notification service extension finds `pushKey` by `k`, opens `p`, and shows its `title`,
   `subtitle` and `body`, threaded by project; a tap opens that session. When it cannot open `p` (unknown key, altered
-  payload) the generic text stays. The app shows no banner for the session already on its screen.
+  payload) the generic text stays. The app shows no banner for the session already on its screen. A notice with
+  `wait` offers Allow and Deny: either opens the app, which answers with `answer` (§6.2, that `wait`) only after its
+  own confirmation of that very request, and only while the session still waits for it. A device ignores the fields it
+  doesn't know, so a notice with `wait` reads as before on a device from before it.
