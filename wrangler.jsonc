@@ -20,9 +20,10 @@
       { "name": "GATES", "class_name": "UpgradeGate" }
     ]
   },
-  // The iOS app's bundle id, the topic of every push. The APNs key, key id and team id are secrets
+  // The iOS apps' bundle ids, the topics a push is tried with, in order: the App Store app "Atelier",
+  // then the TestFlight app "Atelier Dev". The APNs key, key id and team id are secrets
   // (README › Push notifications), never in this file.
-  "vars": { "APNS_TOPIC": "dev.useatelier.ios" },
+  "vars": { "APNS_TOPIC": "dev.useatelier.app dev.useatelier.ios" },
   // SQLite-backed objects: the only kind the Workers Free plan offers.
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room", "Offer", "UpgradeGate"] }],
   // Workers Logs would record every request URL, and /v1/pair/{lookup} carries a lookup.

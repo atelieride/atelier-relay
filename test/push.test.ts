@@ -23,11 +23,13 @@ import {
 /** The Worker's bindings, which the Room reads its APNs credentials from. */
 const bindings = env as unknown as Record<string, string>;
 const NO_CREDENTIALS = { APNS_KEY_P8: "", APNS_KEY_ID: "", APNS_TEAM_ID: "" };
+/** The topics wrangler.jsonc gives the relay, put back after a test that sets its own. */
+const TOPICS = bindings.APNS_TOPIC;
 
 afterEach(() => {
   closeAll();
   restoreClock();
-  Object.assign(bindings, NO_CREDENTIALS);
+  Object.assign(bindings, NO_CREDENTIALS, { APNS_TOPIC: TOPICS });
 });
 
 const KEY_ID = "KEY1234567";
@@ -223,7 +225,8 @@ describe("APNs requests", () => {
     expect(sent?.method).toBe("POST");
     expect(sent?.headers).toEqual({
       authorization: expect.stringMatching(/^bearer [\w-]+\.[\w-]+\.[\w-]+$/),
-      "apns-topic": "dev.useatelier.ios",
+      // The first of wrangler.jsonc's topics: the App Store app's.
+      "apns-topic": "dev.useatelier.app",
       "apns-push-type": "alert",
       "apns-priority": "10",
       "apns-expiration": String(nowSeconds() + 3600),
@@ -292,6 +295,31 @@ describe("APNs requests", () => {
     const [first, second] = apns.sent.map((s) => s.headers.authorization);
     expect(second).not.toBe(first);
     expect((await verifiedToken(second, apns.publicKey)).claims).toMatchObject({ iat: nowSeconds() });
+  });
+
+  it("tries each app's topic in turn while APNs says the device token belongs to another app", async () => {
+    Object.assign(bindings, { APNS_TOPIC: " dev.useatelier.app,dev.useatelier.ios " });
+    const apns = await fakeApns((sent) =>
+      sent.headers["apns-topic"] === "dev.useatelier.ios" ? new Response(null, { status: 200 }) : json({ reason: "DeviceTokenNotForTopic" }, 400),
+    );
+    const host = await openHost(await newIdentity());
+    expect(await push(host)).toMatchObject({ status: 200 });
+    expect(apns.sent.map((s) => s.headers["apns-topic"])).toEqual(["dev.useatelier.app", "dev.useatelier.ios"]);
+    // The same notice to the same token: only the topic changes.
+    expect(apns.sent[1]?.url).toBe(apns.sent[0]?.url);
+    expect(apns.sent[1]?.body).toBe(apns.sent[0]?.body);
+  });
+
+  it("stops at the first topic whose answer is not DeviceTokenNotForTopic, and passes on the last one's otherwise", async () => {
+    Object.assign(bindings, { APNS_TOPIC: "dev.useatelier.app dev.useatelier.ios" });
+    let reason = "Unregistered";
+    const apns = await fakeApns(() => json({ reason }, reason === "Unregistered" ? 410 : 400));
+    const host = await openHost(await newIdentity());
+    expect(await push(host)).toMatchObject({ status: 410, reason: "Unregistered" });
+    expect(apns.sent).toHaveLength(1);
+    reason = "DeviceTokenNotForTopic";
+    expect(await push(host)).toMatchObject({ status: 400, reason: "DeviceTokenNotForTopic" });
+    expect(apns.sent.slice(1).map((s) => s.headers["apns-topic"])).toEqual(["dev.useatelier.app", "dev.useatelier.ios"]);
   });
 
   it("passes APNs errors through: the status, and the reason when it is one", async () => {

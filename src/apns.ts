@@ -11,8 +11,11 @@ export interface ApnsCredentials {
   keyP8: string;
   keyId: string;
   teamId: string;
-  /** The app's bundle id. */
-  topic: string;
+  /**
+   * The apps' bundle ids, in the order they are tried: a device token belongs to one app, and the
+   * host doesn't say which (the App Store app and the TestFlight one share the relay).
+   */
+  topics: string[];
 }
 
 /** What the relay answers the host: APNs' HTTP status and reason, or the relay's own. */
@@ -26,8 +29,9 @@ export function apnsCredentials(env: Cloudflare.Env): ApnsCredentials | null {
   const keyP8 = env.APNS_KEY_P8?.trim();
   const keyId = env.APNS_KEY_ID?.trim();
   const teamId = env.APNS_TEAM_ID?.trim();
-  const topic = env.APNS_TOPIC?.trim();
-  return keyP8 && keyId && teamId && topic ? { keyP8, keyId, teamId, topic } : null;
+  // One bundle id or several, separated by spaces or commas.
+  const topics = (env.APNS_TOPIC ?? "").split(/[\s,]+/).filter((topic) => topic !== "");
+  return keyP8 && keyId && teamId && topics.length > 0 ? { keyP8, keyId, teamId, topics } : null;
 }
 
 /** Where requests to APNs leave the relay; the tests put a fake APNs here. */
@@ -57,9 +61,20 @@ export async function sendPush(credentials: ApnsCredentials, push: PushFrame): P
     return { status: 503, reason: "NotConfigured" };
   }
 
+  // APNs answers DeviceTokenNotForTopic when the token is another app's: the next topic may be its.
+  let answer: PushAnswer = { status: 503, reason: "NotConfigured" };
+  for (const topic of credentials.topics) {
+    answer = await sendTo(topic, token, push);
+    if (answer.reason !== "DeviceTokenNotForTopic") break;
+  }
+  return answer;
+}
+
+/** One request to APNs for `topic`. */
+async function sendTo(topic: string, token: string, push: PushFrame): Promise<PushAnswer> {
   const headers: Record<string, string> = {
     authorization: `bearer ${token}`,
-    "apns-topic": credentials.topic,
+    "apns-topic": topic,
     "apns-push-type": "alert",
     "apns-priority": "10",
     "apns-expiration": String(Math.floor(clock.now() / 1000) + APNS_EXPIRATION_S),
