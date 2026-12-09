@@ -123,7 +123,7 @@ The relay needs an APNs authentication key from developer.apple.com: the `.p8` f
 the team id. The key works for both APNs environments and for every app of the team. The topics, the apps' bundle ids
 (`dev.useatelier.app`, the App Store app, then `dev.useatelier.ios`, the TestFlight app), are the plain var
 `APNS_TOPIC` in `wrangler.jsonc`, separated by spaces or commas: a push is tried with each in turn while APNs answers
-`DeviceTokenNotForTopic`, since the host doesn't say which app a device token is for.
+`DeviceTokenNotForTopic` or `TopicDisallowed`, since the host doesn't say which app a device token is for.
 
 **Locally**, the secrets go in `.dev.vars` (git-ignored), with the `.p8` file's lines inside double quotes:
 

@@ -593,7 +593,7 @@ Push Notification service (APNs); what they say is sealed for the device, so nei
   beyond, it answers status 429 and sends nothing. Otherwise it sends APNs `POST /3/device/<to>` on
   `api.push.apple.com` (`api.sandbox.push.apple.com` for `sandbox`) with a provider token (ES256 JWT from the relay's
   APNs key, key id and team id; reused for at most 50 minutes), `apns-topic` = the app's bundle id (the relay knows the App Store app's and the TestFlight
-  app's and tries them in that order while APNs answers `DeviceTokenNotForTopic`), `apns-push-type:
+  app's and tries them in that order while APNs answers `DeviceTokenNotForTopic` or `TopicDisallowed`), `apns-push-type:
   alert`, `apns-priority: 10`, `apns-expiration` one hour ahead, `apns-collapse-id` = `c`, and the body
   `{"aps":{"alert":{"title":"Atelier","body":"A session needs you"},"sound":"default","mutable-content":1},"k":…,"p":…}`.
   It answers `{"t":"pushed","id":…,"status":<APNs HTTP status>,"reason":<APNs reason, when any>}`; a relay without

@@ -61,14 +61,19 @@ export async function sendPush(credentials: ApnsCredentials, push: PushFrame): P
     return { status: 503, reason: "NotConfigured" };
   }
 
-  // APNs answers DeviceTokenNotForTopic when the token is another app's: the next topic may be its.
   let answer: PushAnswer = { status: 503, reason: "NotConfigured" };
   for (const topic of credentials.topics) {
     answer = await sendTo(topic, token, push);
-    if (answer.reason !== "DeviceTokenNotForTopic") break;
+    if (answer.reason === undefined || !ANOTHER_APP.has(answer.reason)) break;
   }
   return answer;
 }
+
+/**
+ * The answers that send a push on to the next topic: the token is another app's, or this app can't
+ * take pushes yet (its App ID without Push Notifications), which mustn't stop the other app's.
+ */
+const ANOTHER_APP = new Set(["DeviceTokenNotForTopic", "TopicDisallowed"]);
 
 /** One request to APNs for `topic`. */
 async function sendTo(topic: string, token: string, push: PushFrame): Promise<PushAnswer> {

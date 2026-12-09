@@ -310,7 +310,17 @@ describe("APNs requests", () => {
     expect(apns.sent[1]?.body).toBe(apns.sent[0]?.body);
   });
 
-  it("stops at the first topic whose answer is not DeviceTokenNotForTopic, and passes on the last one's otherwise", async () => {
+  it("goes on past an app that can't take pushes yet", async () => {
+    Object.assign(bindings, { APNS_TOPIC: "dev.useatelier.app dev.useatelier.ios" });
+    const apns = await fakeApns((sent) =>
+      sent.headers["apns-topic"] === "dev.useatelier.ios" ? new Response(null, { status: 200 }) : json({ reason: "TopicDisallowed" }, 400),
+    );
+    const host = await openHost(await newIdentity());
+    expect(await push(host)).toMatchObject({ status: 200 });
+    expect(apns.sent.map((s) => s.headers["apns-topic"])).toEqual(["dev.useatelier.app", "dev.useatelier.ios"]);
+  });
+
+  it("stops at the first topic whose answer is about the token itself, and passes on the last one's otherwise", async () => {
     Object.assign(bindings, { APNS_TOPIC: "dev.useatelier.app dev.useatelier.ios" });
     let reason = "Unregistered";
     const apns = await fakeApns(() => json({ reason }, reason === "Unregistered" ? 410 : 400));
