@@ -195,7 +195,7 @@ Identifiers:
 | `{"t":"out","id":…,"data":"…"}` | terminal output after the snapshot, in order, nothing lost or duplicated |
 | `{"t":"size","id":…,"cols":C,"rows":R}` | the terminal's size changed (another view took it, §6.3) |
 | `{"t":"exit","id":…}` | the terminal ended |
-| `{"t":"voice","view":VoiceView}` | voice mode (§6.7): to every device, after `state` when a voice is on, then on each change (coalesced, at most every 100 ms) |
+| `{"t":"voice","view":VoiceView}` | voice mode (§6.7): to every device, after `state` when a voice is on, then on each change (coalesced, at most every 100 ms); a device reads a `view` of `null` as one with `phase` `off` |
 | `{"t":"speech","c":SpeechCommand}` | to the device that has the voice only: what its ears and mouth do (§6.7) |
 | `{"t":"ok","rid":N}` / `{"t":"created","rid":N,"id":…}` | success |
 | `{"t":"error","rid":N,"code":"not-found"\|"invalid"\|"busy"\|"failed","message":"…"}` | failure; `message` is short, human, English |
@@ -610,7 +610,13 @@ has the voice at a time: the last one to start takes it, and every view says whe
   `playEnd`, `stopPlayback`, `say`, `voices`; events `ready`, `listening`, `mic`, `speechStart`, `volatile`,
   `utterance`, `playing`, `played`, `muted`, `assets`, `stopped`, `voices`, `error`. Never `level` or
   `playbackLevel`: the device draws its own from its audio. An `error` without `locale` ends voice mode (`mic-lost`,
-  `mic-denied`, `internal`); one with `locale` answers the `prepare`.
+  `mic-denied`, `internal`); one with `locale` answers the `prepare`. A device reads them as strictly as the helper
+  does: a command with a field it doesn't know is no command. So a command gains a field only for a device whose
+  `app` version (in its handshake payload) reads it, never for one that would drop the whole command.
+- **Ending.** A voice the computer ends (not by a `voiceStop`) gets its stop cue when the computer's voice sounds
+  are on (a `play` with `cue`), then the view `off`, then `stop` once the cue is heard (at most 600 ms). The device
+  lets a cue that plays be heard to its end, under a second, before it closes its audio; the reply in progress stops
+  at once.
 - **Who drives it.** Only the device that has the voice sends controls (`voiceMute`, `voiceHold`, `voiceHush`,
   `voiceChoose`) and a `voiceStop` that counts. Any device may `voiceStart`, which takes the voice: the one that had
   it gets a `voice` view saying where it went, and no more `speech`.
