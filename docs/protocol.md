@@ -23,7 +23,8 @@ All binary values in JSON and URLs are **base64url without padding** (RFC 4648 �
 | `deviceStatic` | X25519 key pair, the device's Noise identity, generated on the device | Device Keychain (private, this device only); host allowlist (public) |
 
 The host generates `roomSecret` and `hostStatic` the first time remote access is enabled. Removing the identity
-("Reset" in Atelier's settings) unpairs every device.
+("Reset" in Atelier's settings) unpairs every device. A device unpaired on the computer is told so (`bye` `revoked`);
+a device that unpairs itself tells the computer (`unpair`, §6.2), which then forgets it too.
 
 ## 2. Pairing code
 
@@ -432,6 +433,7 @@ Option = { "n": 1…9,                    // the digit that chooses it on the co
 | `{"t":"resume","rid":N,"id":…}` | resume a listed resumable; answered with `created` and the new terminal's id. When the project's window is closed, it opens, as for `openWindow` |
 | `{"t":"dismiss","rid":N,"id":…}` | dismiss a listed resumable |
 | `{"t":"push","rid":N,"token":"…"\|null,"env":"sandbox"\|"production","key":"…"}` | register this device for push notifications (§7), replacing an earlier registration; `token: null` unregisters (`env` and `key` then left out) |
+| `{"t":"unpair","rid":N}` | this device forgets the computer: the host removes it as its own Remove does (from the allowlist, with its push registration), answers `ok`, then ends the channel with `bye` `revoked`. See "Unpairing on the device" below |
 | `{"t":"workspace","rid":N,"project":…,"name"?:…}` | create a workspace in that project, as Atelier's New Workspace does, only where workspaces are on (the project's `layout` has `workspaces`, or `features.workspacesEverywhere`); answered with `created` and the new place's id |
 | `{"t":"activity","rid":N,"project":…,"workspace":…,"name"?:…}` | create an activity in that workspace, as Atelier's New Activity does, only while `features.activities` is true; answered with `created` and the new place's id |
 | `{"t":"renamePlace","rid":N,"project":…,"place":…,"name":…}` | rename a workspace or an activity (1…60 chars) |
@@ -466,6 +468,14 @@ is being answered", "This request was answered already"; `invalid` "Answer in th
 (a field that didn't take the cursor or the text: keys stop there).
 
 `cols` and `rows` are integers 2…1000. Input to a terminal the device has not attached is refused (`error`, `invalid`).
+
+**Unpairing on the device.** The device forgets the computer at once (its list, its look, its push key) and tells it
+with `unpair`: on the channel already open, or on a `device` channel of its own. When the computer is out of reach it
+keeps only that pairing's device key, room, relay and host key, and sends `unpair` again whenever it can (while the app
+is in the foreground), until the computer answers `ok`, closes the channel with `4401` or `denied` (it had removed the
+device already), or presents another static key (its identity was reset); after 30 days it gives up. A host older
+than `unpair` refuses it as not understood: the device then sends `push` with `token: null`, so the computer wakes it
+no more, and forgets the pairing (that computer keeps listing it until it is removed there).
 
 Workspaces and activities live in the project's window: for `workspace`, `activity`, `renamePlace`, `move` and
 `closePlace` the host opens that project's window when it is closed, applies the change there exactly as its own menus
@@ -661,8 +671,8 @@ Push Notification service (APNs); what they say is sealed for the device, so nei
   service extension can read it, and sends `{"t":"push","token":<APNs device token, hex>,"env":<APNs environment of
   this build>,"key":<b64url pushKey>}`. `keyId = b64url(SHA-256("atelier-push-v1" ‖ pushKey)[0..8])` (11 chars).
 - **Host**: keeps each device's token, env and `pushKey` (encrypted at rest, like its own identity), forgets them when
-  the device is removed, unregisters or the relay reports the token dead, and decides when to notify (which events, and
-  only while its user is away from the computer, as its settings say). Each notice is the plaintext
+  the device is removed (in Atelier, or by its own `unpair`), unregisters or the relay reports the token dead, and
+  decides when to notify (which events, and only while its user is away from the computer, as its settings say). Each notice is the plaintext
   `{"v":1,"kind":"waiting"|"done"|"error","title":…,"subtitle":<project name>,"body":…,"project":…,"id":<terminal id>,"at":<ms>,"wait"?:…}`
   (≤ 1024 bytes of UTF-8; `title` ≤ 80 chars, `body` ≤ 200). `wait` is only on a `waiting` notice about a permission
   the session's row can answer: the same key as that session's `wait` in `state` (§6.1), never cut to fit. The notice
