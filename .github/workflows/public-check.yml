@@ -1,0 +1,18 @@
+# The same check as the pre-push hook (scripts/public-check.sh), for what was pushed from a clone without it:
+# it can't take a push back, only say at once that something private went public.
+name: Public check
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  public-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          # A pull request's own commits, not the merge commit GitHub makes to test it.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - run: scripts/public-check.sh

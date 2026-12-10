@@ -13,7 +13,9 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "smoke": "node scripts/smoke.mjs",
-    "deploy": "wrangler deploy"
+    "deploy": "wrangler deploy",
+    "public-check": "scripts/public-check.sh",
+    "prepare": "scripts/public-check.sh --install"
   },
   "devDependencies": {
     "@cloudflare/vitest-pool-workers": "0.23.0",

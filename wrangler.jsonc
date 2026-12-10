@@ -2,8 +2,8 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "atelier-relay",
   "main": "src/index.ts",
-  // The Cloudflare account that holds useatelier.dev: a deploy can never land on another account.
-  "account_id": "CLOUDFLARE_ACCOUNT_ID",
+  // No account id here (the repository is public): a deploy takes it from CLOUDFLARE_ACCOUNT_ID, which the
+  // git-ignored .env sets (README › Deploying), so it can never land on another account.
   // Reachable only at its own address: no *.workers.dev address and no per-version preview addresses.
   "routes": [{ "pattern": "relay.useatelier.dev", "custom_domain": true }],
   "workers_dev": false,

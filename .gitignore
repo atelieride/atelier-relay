@@ -7,3 +7,5 @@ dist/
 coverage/
 *.log
 .DS_Store
+# Working notes: never public, scripts/public-check.sh refuses them
+/docs/superpowers/

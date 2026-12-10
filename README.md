@@ -232,11 +232,13 @@ Behaviour the protocol leaves to the relay:
 ## Deploying
 
 The relay is live at `https://relay.useatelier.dev`, on the Workers Free plan of the Cloudflare account that holds the
-`useatelier.dev` zone (`account_id` in `wrangler.jsonc`). It has no other address: `workers_dev` and `preview_urls` are
-off. Every write to that account (a deploy, a secret, a domain, a setting) needs the product owner's explicit OK, and
-nothing that costs money is ever turned on.
+`useatelier.dev` zone. It has no other address: `workers_dev` and `preview_urls` are off. Every write to that account
+(a deploy, a secret, a domain, a setting) needs the product owner's explicit OK, and nothing that costs money is ever
+turned on.
 
 1. `npx wrangler login` (the product owner's account; `npx wrangler whoami` shows what it sees).
+   The account's id stays out of this public repository: `.env` (git-ignored) holds
+   `CLOUDFLARE_ACCOUNT_ID=<the id whoami shows>`, which wrangler reads, so a deploy can't land on another account.
 2. `npm run typecheck && npm test`, then `npx wrangler deploy --dry-run`: the bindings it lists are the three Durable
    Objects and `APNS_TOPIC`, nothing else.
 3. `npm run deploy` (`wrangler deploy`): it uploads the Worker and keeps the custom domain `relay.useatelier.dev`

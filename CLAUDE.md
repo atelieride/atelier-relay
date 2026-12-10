@@ -16,6 +16,11 @@ forwards end-to-end encrypted bytes it cannot read. [README.md](README.md) says 
   and logs nothing of it (Workers Logs off in `wrangler.jsonc`).
 - **The README's diagram** (`docs/images/relay-{light,dark}.svg`) and its sees / never-sees table state what the relay
   keeps: change them with the code when that changes.
+- **The repository is public:** `scripts/public-check.sh` refuses a commit with an email that isn't a GitHub noreply
+  address, a message that links claude.ai (the `Claude-Session` trailer: leave it out), a Cloudflare account id
+  (`account_id` stays out of `wrangler.jsonc`: `CLOUDFLARE_ACCOUNT_ID` in the git-ignored `.env`), or a file under
+  `docs/superpowers/` (working notes: git-ignored). It runs as the pre-push hook (`npm install` installs it) and on
+  GitHub for every push. Never push around it (`--no-verify`).
 - **Cloudflare is read-only without the product owner's OK.** The relay is live at `relay.useatelier.dev` on the
   account that holds `useatelier.dev` (README › Deploying). Reading it is fine (`wrangler whoami`, listings,
   `wrangler tail`, which stores nothing); every write (a deploy, a secret, a domain, a setting, a login) needs the
