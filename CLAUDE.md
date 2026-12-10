@@ -32,3 +32,5 @@ forwards end-to-end encrypted bytes it cannot read. [README.md](README.md) says 
   themselves.
 - A test can't hand a Durable Object a `Response` or a promise made in the test's own context: build fake responses
   inside the mock, and release delayed answers with `runInDurableObject`.
+- The copy of `docs/protocol.md` in `atelier-ios` can lag this one (a feature merged here before the app's side):
+  apply the diff of your change there (`git diff -U0 | git apply --unidiff-zero`), never copy the whole file over.
