@@ -195,6 +195,8 @@ Identifiers:
 | `{"t":"out","id":…,"data":"…"}` | terminal output after the snapshot, in order, nothing lost or duplicated |
 | `{"t":"size","id":…,"cols":C,"rows":R}` | the terminal's size changed (another view took it, §6.3) |
 | `{"t":"exit","id":…}` | the terminal ended |
+| `{"t":"voice","view":VoiceView}` | voice mode (§6.7): to every device, after `state` when a voice is on, then on each change (coalesced, at most every 100 ms); a device reads a `view` of `null` as one with `phase` `off` |
+| `{"t":"speech","c":SpeechCommand}` | to the device that has the voice only: what its ears and mouth do (§6.7) |
 | `{"t":"ok","rid":N}` / `{"t":"created","rid":N,"id":…}` | success |
 | `{"t":"error","rid":N,"code":"not-found"\|"invalid"\|"busy"\|"failed","message":"…"}` | failure; `message` is short, human, English |
 | `{"t":"bye","reason":"revoked"\|"disabled"\|"quitting"}` | the host ends the channel |
@@ -299,8 +301,9 @@ Resumable = { "id": string, "project": string, "title": string, "color": "#RRGGB
 
 Features = {                                          // Atelier's switches for what a device may use; absent from
   "workspacesEverywhere": boolean,                    // earlier hosts (the device then goes by each `layout`)
-  "activities": boolean                               // Activities inside workspaces: one switch for every project
-}
+  "activities": boolean,                              // Activities inside workspaces: one switch for every project
+  "voice"?: boolean                                   // the device may start voice mode now (§6.7): the computer can
+}                                                     // do it and it is turned on there; absent from earlier hosts
 
 Layout = {
   "groupByState": boolean,
@@ -448,6 +451,11 @@ Option = { "n": 1…9,                    // the digit that chooses it on the co
 | `{"t":"context","rid":N,"id":…}` | what fills a Claude session's context, as Atelier's Context Usage analyses it: a private copy of the session on the computer (nothing sent to Claude, nothing saved) answers Claude Code's own count, the same numbers as `/context`; a few seconds, up to about a minute while MCP servers connect. `contextStep` messages while it runs, then `context`. Names and token counts only: a memory file by its file name, a server by its name with the number of its tools loaded, never a path, a command or a server's config; each list keeps its largest 40 rows. Refused as `follow` is; `invalid` "Claude isn't running in this session now."; `busy` "The computer is analyzing other sessions; try again in a moment." (phones' analyses run two at once, whichever phones and sessions); `failed` "Claude Code wasn't found on the computer.", "This session runs on a Claude account Atelier doesn't know.", "This version of Claude Code doesn't report its context.", "Claude Code didn't answer in time.", "The session couldn't be analyzed." |
 | `{"t":"changes","rid":N,"project":…}` | the files changed in a listed project's repositories, as Atelier's Changes lists them, each with the sessions that changed it: answered with `changes`. Refused `not-found` as `follow` is for a project not listed; `invalid` "Open this project's window on the computer to see its changes." for a project without an open window; `busy` "Atelier is still reading this project's changes." when its window just opened (or Atelier just started) and git hasn't read each of its repositories yet: the host waits up to 5 s for that first, and the device shows it as loading and asks again; `failed` "Git couldn't read this project's changes." when git couldn't read a repository of it (git missing, a repository git refuses, a status that timed out) and the others have nothing to list, an empty list there reading as nothing changed (with files in the others, those files) |
 | `{"t":"diff","rid":N,"project":…,"key":"…"}` | one file's difference, by the `key` a `changes` answer gave (22 characters of `A-Za-z0-9_-`): answered with `diff`. Refused `not-found` "That file is no longer changed." for a key unknown or no longer in the project's changes; `invalid` for a project without an open window and `busy` while git is still reading it, as `changes` |
+| `{"t":"voiceStart","rid":N,"id":…,"resume"?:true}` | start voice mode on a Claude session with this device as its ears and mouth (§6.7), taking the voice from wherever it is; `resume`: back after the connection dropped, for the voice this device had. `ok` once the device listens (its `speech` answers to the `prepare` and `start` that follow); refused `invalid` with the reason as `message`: `unsupported` (`features.voice` false), `not-claude`, `setup` (voice mode turned off on the computer meanwhile), `failed` (the computer shows why), `gone` (a `resume` whose voice ended or went elsewhere: nothing starts); `not-found` as `say` |
+| `{"t":"voiceStop"}` | end voice mode; only from the device that has the voice, ignored otherwise (no answer) |
+| `{"t":"voiceMute","muted":B}`, `{"t":"voiceHold","on":B}`, `{"t":"voiceHush"}` | as Atelier's Mute, the held Space while muted (hold to talk) and a click on the voice (stop what it says); only from the device that has the voice, else `error` `invalid` with `rid` 0 |
+| `{"t":"voiceChoose","n":1…9,"key":{"ask":…\|null,"page":…}}` | choose option `n` of the dialog the `VoiceView` shows with that `key`, as a click on it in Atelier; only from the device that has the voice |
+| `{"t":"speech","e":SpeechEvent}` | what this device's ears and mouth report (§6.7); only for the voice it has, ignored otherwise |
 
 `say`, `stop`, `escape`, `dialog` and `choose` are refused as `follow` is: `not-found` "This session is not on this
 computer any more." for a terminal not listed, `invalid` "This is not a Claude session." for one that isn't.
@@ -510,6 +518,8 @@ open, or for a plain terminal, `fit` changes nothing. A device sends `fit` only 
 - `changes` at most 20 per minute and `diff` at most 60 per minute per channel (beyond: `busy` "Too many requests; try
   again in a moment."). That budget is the device's to keep: what it reads again by itself as the counts change goes
   at most once every 3 s, the last change always read.
+- `voiceStart` at most 10 per minute; `voiceMute`, `voiceHold`, `voiceHush` and `voiceChoose` together at most 60 per
+  minute; `speech` at most 20 per second, per channel (beyond: `busy`).
 - When more than 8 MiB of output is queued for a channel (a slow link), the host closes the channel; the device
   reconnects and attaches again.
 - The device can't name paths, commands, accounts' directories or profiles: only listed projects, places, accounts,
@@ -569,6 +579,78 @@ head per project with an open window (one the device may fold, as its own):
   with the Session's `ask` and a `.`: while
   the Session's `ask` is the same, the device may keep its card; after an answer, while the session still waits, it
   asks `dialog` again (the next question).
+
+### 6.7 Voice
+
+Voice mode is a spoken conversation with one Claude session at a time, for the whole computer: Atelier's own, with the
+same brain, the same session control and the same words, whoever hears and speaks for it. A device can be its ears and
+mouth: the device captures, recognizes and ends sentences on its own, and plays what the computer sends; the
+computer does everything else (what was meant, what to do, what to say, in which voice). One device or the computer
+has the voice at a time: the last one to start takes it, and every view says where it went.
+
+- **Offering it.** The device shows voice mode only while `features.voice` is true. It changes with the computer's
+  setting, at once: a `state` with the new value follows.
+- **Starting.** `voiceStart` on a Claude session. The computer sends `speech` commands: `prepare` (the language), then
+  `context` (words to expect) and `start` (in `voice` mode, with the end-of-utterance rules). The device answers
+  `ready` for the language, then `listening` once its microphone is open; the `voiceStart` is answered `ok` then. A
+  device still downloading its speech model sends `assets` with `installing` and its progress: each one gives the
+  start more time, up to 3 minutes; otherwise it gives up after 15 s.
+- **Talking.** While it listens the device sends `speechStart`, `volatile` (the words so far, at most 5 a second) and,
+  for each sentence, one `utterance`. It ends a sentence as the computer's own helper does, with the numbers and words
+  the `start` gives (`eou`: `min`, `max`, `hang`, `trailing`) and the rules the shared end-of-utterance vectors pin.
+  The computer answers with `play` (PCM, 24 kHz 16-bit mono, at most 64 KiB of base64 each), `playEnd`, or `say`
+  (the device's own voice speaks `text`; `voice` is an id from the device's `voices`, a language such as `it-IT` for
+  its default voice, or empty; one the device doesn't have: the default voice of the language it was prepared for).
+  Each id gets `playing` when its audio starts and `played` once it has all been heard or was cut by
+  `stopPlayback`. A `play` with `cue` (a short sound) plays at once over the voice. `mute` and `unmute` close and
+  reopen the microphone, each answered with `muted` (`by: "app"`; an `unmute` once the microphone gives sound again);
+  the system's own mute (an AirPods stem) is `muted` with `by: "system"`. A `mute` with `send` ends the sentence in
+  progress and sends it first. `stop` closes the microphone (`stopped`); `voices` is answered with `voices`.
+- **What crosses the wire.** `SpeechCommand` and `SpeechEvent` are Atelier's speech helper's own messages, with its
+  schemas: commands `prepare`, `start` (voice mode only), `context`, `stop`, `cancel`, `mute`, `unmute`, `play`,
+  `playEnd`, `stopPlayback`, `say`, `voices`; events `ready`, `listening`, `mic`, `speechStart`, `volatile`,
+  `utterance`, `playing`, `played`, `muted`, `assets`, `stopped`, `voices`, `error`. Never `level` or
+  `playbackLevel`: the device draws its own from its audio. An `error` without `locale` ends voice mode (`mic-lost`,
+  `mic-denied`, `internal`); one with `locale` answers the `prepare`. A device reads them as strictly as the helper
+  does: a command with a field it doesn't know is no command. So a command gains a field only for a device whose
+  `app` version (in its handshake payload) reads it, never for one that would drop the whole command.
+- **Ending.** A voice the computer ends (not by a `voiceStop`) gets its stop cue when the computer's voice sounds
+  are on (a `play` with `cue`), then the view `off`, then `stop` once the cue is heard (at most 600 ms). The device
+  lets a cue that plays be heard to its end, under a second, before it closes its audio; the reply in progress stops
+  at once.
+- **Who drives it.** Only the device that has the voice sends controls (`voiceMute`, `voiceHold`, `voiceHush`,
+  `voiceChoose`) and a `voiceStop` that counts. Any device may `voiceStart`, which takes the voice: the one that had
+  it gets a `voice` view saying where it went, and no more `speech`.
+- **The connection drops.** The computer pauses the voice: nothing is said, what it was saying is dropped, the brain
+  stays, every view shows `paused` (the computer: "Reconnecting to <device>…"). Back within 30 s, the device sends
+  `voiceStart` with `resume` for the same session: the computer takes the new channel, starts it again (`prepare`,
+  `start`), and goes on with the unmute cue, muted if it was; what the person must hear that came meanwhile (a
+  question, a permission, the end of a turn, an error) is said then. After 30 s voice mode ends; a later `resume` is
+  `gone` and the device ends its own voice. A `resume` never takes the voice from the computer or another device. A
+  plain `voiceStart` from the device that has the voice, on a new channel, goes on the same way.
+
+```
+VoiceView = {
+  "phase": "off"|"starting"|"listening"|"hearing"|"thinking"|"speaking",
+  "id": string|null,                                  // the session (a terminal id); null when off
+  "title": string,                                    // the session's name
+  "muted": boolean,
+  "state": "working"|"idle"|"dialog"|"ended",         // what the session is doing
+  "you": string,                                      // the person's words of this exchange, live while they speak
+  "claude": string,                                   // what the voice says in this exchange, whole from its start
+  "saying"?: { "from": number, "to": number },        // the clause being said now, [from, to) in `claude`
+  "dialog": { "wait": "permission"|"question"|"plan"|"menu", "title": string, "question"?: string,
+              "spoken"?: string,                      // the request as the voice reads it out
+              "several": boolean, "options": [{ "n": number, "label": string, "field"?: true }],
+              "key": { "ask": string|null, "page": string } } | null,   // the request to answer, by voice or a tap
+  "error": string|null,                               // a notice shown once (why voice mode ended, where it went)
+  "firstRun": boolean,                                // nothing said yet: the device may show hints
+  "halfDuplex"?: true,                                // the microphone can't hear the person over the voice
+  "fellBack"?: true,                                  // the computer's own voice took over in this exchange
+  "device"?: { "name": string },                      // the device that has the voice; absent: the computer
+  "paused"?: true                                     // its connection dropped: waiting for it to come back
+}
+```
 
 ## 7. Push notifications
 
