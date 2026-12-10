@@ -14,6 +14,8 @@ forwards end-to-end encrypted bytes it cannot read. [README.md](README.md) says 
   from `src/clock.ts`, which the tests freeze and move: never wait on a real timer.
 - **The relay stays blind and small:** it routes frames and enforces limits, never parses or stores what it forwards,
   and logs nothing of it (Workers Logs off in `wrangler.jsonc`).
+- **The README's diagram** (`docs/images/relay-{light,dark}.svg`) and its sees / never-sees table state what the relay
+  keeps: change them with the code when that changes.
 - **Cloudflare is read-only without the product owner's OK.** The relay is live at `relay.useatelier.dev` on the
   account that holds `useatelier.dev` (README › Deploying). Reading it is fine (`wrangler whoami`, listings,
   `wrangler tail`, which stores nothing); every write (a deploy, a secret, a domain, a setting, a login) needs the

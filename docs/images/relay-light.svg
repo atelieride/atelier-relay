@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="330" viewBox="0 0 880 330" fill="none" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif">
+  <!-- Atelier Relay at a glance: drawn by hand, one file per color scheme (relay-light.svg, relay-dark.svg). -->
+  <defs>
+    <linearGradient id="aurora" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#8B5CF6"/><stop offset="1" stop-color="#EC4899"/></linearGradient>
+    <linearGradient id="tile" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8B5CF6"/><stop offset="1" stop-color="#EC4899"/></linearGradient>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#59636e"/></marker>
+  </defs>
+
+  <!-- The end-to-end channel: from the computer to the phone, over the relay. -->
+  <path d="M120 96 C 200 18, 680 18, 760 96" stroke="url(#aurora)" stroke-width="4" stroke-linecap="round"/>
+  <path d="M120 96 C 200 18, 680 18, 760 96" stroke="url(#aurora)" stroke-width="14" stroke-linecap="round" opacity="0.15"/>
+  <rect x="306" y="20" width="268" height="32" rx="16" fill="#ffffff" stroke="url(#aurora)" stroke-width="1.5"/>
+  <path d="M329.5 36 v-3.5 a3.5 3.5 0 0 1 7 0 V36" stroke="#1a7f37" stroke-width="2" fill="none"/><rect x="326" y="36" width="14" height="11" rx="2.5" fill="#1a7f37"/>
+  <text x="451" y="41" text-anchor="middle" font-size="13.5" font-weight="600" fill="#1f2328">Noise · end-to-end encrypted</text>
+
+  <!-- The computer. -->
+  <rect x="20" y="96" width="200" height="118" rx="16" fill="#f6f8fa" stroke="#d1d9e0"/>
+  <rect x="99" y="114" width="42" height="27" rx="3.5" stroke="#1f2328" stroke-width="2"/>
+  <path d="M92 146 H148" stroke="#1f2328" stroke-width="2.5" stroke-linecap="round"/>
+  <text x="120" y="173" text-anchor="middle" font-size="17" font-weight="700" fill="#1f2328">Atelier</text>
+  <text x="120" y="194" text-anchor="middle" font-size="12.5" fill="#59636e">on your computer (the host)</text>
+
+  <!-- The relay. -->
+  <rect x="330" y="86" width="220" height="138" rx="18" fill="#f6f8fa" stroke="url(#aurora)" stroke-width="2"/>
+  <rect x="421" y="104" width="38" height="38" rx="10" fill="url(#tile)"/>
+  <path d="M430 118 H450 M445 113 L450 118 L445 123 M450 128 H430 M435 123 L430 128 L435 133" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="440" y="168" text-anchor="middle" font-size="17" font-weight="700" fill="#1f2328">Atelier Relay</text>
+  <text x="440" y="188" text-anchor="middle" font-size="12.5" fill="#59636e">a Cloudflare Worker</text>
+  <text x="440" y="208" text-anchor="middle" font-size="11.5" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" fill="#59636e">relay.useatelier.dev</text>
+
+  <!-- The phone. -->
+  <rect x="660" y="96" width="200" height="118" rx="16" fill="#f6f8fa" stroke="#d1d9e0"/>
+  <rect x="749" y="110" width="22" height="36" rx="5" stroke="#1f2328" stroke-width="2"/>
+  <path d="M756 141 H764" stroke="#1f2328" stroke-width="2" stroke-linecap="round"/>
+  <text x="760" y="173" text-anchor="middle" font-size="17" font-weight="700" fill="#1f2328">Atelier IDE</text>
+  <text x="760" y="194" text-anchor="middle" font-size="12.5" fill="#59636e">on iPhone and iPad</text>
+
+  <!-- The channel's two ends, over the cards. -->
+  <circle cx="120" cy="96" r="6" fill="#ffffff" stroke="#8B5CF6" stroke-width="2.5"/>
+  <circle cx="760" cy="96" r="6" fill="#ffffff" stroke="#EC4899" stroke-width="2.5"/>
+
+  <!-- Both sides dial out. -->
+  <path d="M226 155 H322" stroke="#59636e" stroke-width="1.8" marker-end="url(#arrow)"/>
+  <path d="M654 155 H558" stroke="#59636e" stroke-width="1.8" marker-end="url(#arrow)"/>
+  <text x="275" y="146" text-anchor="middle" font-size="12" fill="#59636e">dials out</text>
+  <text x="606" y="146" text-anchor="middle" font-size="12" fill="#59636e">dials out</text>
+  <text x="275" y="174" text-anchor="middle" font-size="11" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" fill="#59636e">WebSocket</text>
+  <text x="606" y="174" text-anchor="middle" font-size="11" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" fill="#59636e">WebSocket</text>
+
+  <!-- What the relay holds. -->
+  <text x="440" y="256" text-anchor="middle" font-size="12" font-weight="600" letter-spacing="0.6" fill="#59636e">ALL IT KEEPS</text>
+  <text x="440" y="280" text-anchor="middle" font-size="13" fill="#1f2328">which connections share a room <tspan fill="#59636e">(in memory)</tspan></text>
+  <text x="440" y="300" text-anchor="middle" font-size="13" fill="#1f2328">a pairing lookup <tspan fill="#59636e">(5 minutes at most)</tspan> · two push counters <tspan fill="#59636e">(an hour at most)</tspan></text>
+  <text x="440" y="320" text-anchor="middle" font-size="13" fill="#59636e">no accounts, no content, no history, no logs of payloads</text>
+</svg>
