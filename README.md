@@ -1,8 +1,46 @@
-# atelier-relay
+<div align="center">
 
-The relay behind Atelier Remote: a Cloudflare Worker that lets the Atelier iOS app use an Atelier running on a
-computer, wherever both are. Atelier (the **host**) and the iPhone app (the **device**) both dial out to the relay,
-and it forwards bytes between them.
+<img src="docs/images/mark.svg" width="88" height="88" alt="Atelier">
+
+# Atelier Relay
+
+**It forwards what it cannot read.**
+
+The switchboard between [Atelier](https://github.com/atelieride/atelier) on your computer and
+[Atelier for iPhone](https://github.com/atelieride/atelier-ios): both dial out to it, wherever they are, and it passes
+end-to-end encrypted bytes between them. No accounts, no content, no history.
+
+[Atelier for iPhone](https://github.com/atelieride/atelier-ios) ·
+[App Store](https://apps.apple.com/app/atelier-ide/id6845129532) · [Atelier](https://github.com/atelieride/atelier) ·
+[Protocol](docs/protocol.md) · [Design](docs/design.md) · [Privacy](https://useatelier.dev/privacy#iphone)
+
+[![relay.useatelier.dev](https://img.shields.io/website?url=https%3A%2F%2Frelay.useatelier.dev%2Fv1%2Fhealth&label=relay.useatelier.dev&up_message=online&up_color=34D399&down_color=EC4899)](https://relay.useatelier.dev/v1/health)
+![Cloudflare Workers](https://img.shields.io/badge/Cloudflare-Workers-1B1B2E)
+![TypeScript strict](https://img.shields.io/badge/TypeScript-strict-EC4899)
+![Noise end to end](https://img.shields.io/badge/Noise-end--to--end-34D399)
+[![MIT license](https://img.shields.io/badge/license-MIT-8B5CF6)](LICENSE)
+
+</div>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/relay-dark.svg">
+  <img src="docs/images/relay-light.svg" width="100%" alt="Atelier on the computer and Atelier IDE on the iPhone both dial out to Atelier Relay over WebSockets; a Noise channel, end-to-end encrypted, runs from one to the other over it. All the relay keeps: which connections share a room, a pairing lookup for 5 minutes at most, two push counters for an hour at most.">
+</picture>
+
+| The relay sees | It never sees |
+|---|---|
+| Which connections belong to the same room, and their IP addresses | Your sessions, terminals, conversations or pictures |
+| The size and timing of the encrypted frames | What you type or say, or what Claude answers |
+| A pairing lookup, until its offer expires (5 minutes at most) | A pairing code, or the keys that encrypt the traffic |
+| A room's two push counters, forgotten within the hour | A notification's text: it is sealed for the phone |
+| The phone's push token, passed to Apple with each notice, never stored | Your projects, your files or your Claude accounts |
+
+It logs none of it: no payloads, secrets, lookups or push tokens.
+
+## How it works
+
+Atelier (the **host**) and the iPhone app (the **device**) both dial out to the relay, which forwards bytes between
+them: the app reaches an Atelier running on a computer, wherever both are.
 
 **What it is:** a switchboard for end-to-end encrypted traffic. Every byte between a device and its host is a Noise
 message the relay cannot read or alter undetected ([docs/protocol.md](docs/protocol.md) §5). The relay only knows
@@ -215,3 +253,10 @@ The APNs secrets of *Push notifications* are not set yet: until they are, a `pus
 - `@cloudflare/vitest-pool-workers` (0.23.0, with Vitest 4.1.12) has been renamed `@cloudflare/vitest-plugin`. Its
   bundled workerd supports compatibility dates up to 2026-08-15, which is why `compatibility_date` stays at
   2026-08-01; move both together.
+
+## License
+
+[MIT](LICENSE) © Francesco Musso.
+
+Atelier is an independent project, not affiliated with Anthropic or Apple. Claude is a trademark of Anthropic;
+iPhone, iPad, App Store and Apple Push Notification service are trademarks of Apple Inc.
